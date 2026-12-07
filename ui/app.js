@@ -2136,8 +2136,8 @@ function fillSelect(sel, options, value) {
 function fillSettings() {
   const s = state.settings;
   fillSelect($('#set-videomode'), Object.entries(state.videoModes), s.videoMode);
-  const outs = [['auto', 'Samodejno (prvi zunanji zaslon)']];
-  for (const d of state.displays) outs.push([d.device, d.label]);
+  const outs = [['auto', 'Samodejno (zunanji zaslon, nikoli zaslon prenosnika)']];
+  for (const d of state.displays) if (!d.internal) outs.push([d.device, d.label]);
   outs.push(['test', 'Testno okno (na glavnem zaslonu)']);
   outs.push(['none', 'Brez slike (samo zvok)']);
   fillSelect($('#set-output'), outs, s.programOutput);
@@ -2145,7 +2145,7 @@ function fillSettings() {
   const resDisp = state.displays.find((d) => d.device === res);
   $('#out-resolved').textContent = 'Trenutno: ' + (resDisp ? resDisp.label : res === 'test' ? 'testno okno' : 'brez slike');
   const keys = [['', 'Brez (samo PROGRAM)']];
-  for (const d of state.displays) keys.push([d.device, d.label]);
+  for (const d of state.displays) if (!d.internal) keys.push([d.device, d.label]);
   keys.push(['test', 'Testno okno (poleg testnega okna PROGRAM)']);
   fillSelect($('#set-key'), keys, s.keyOutput || '');
   $('#key-warning').textContent = state.keyWarning || '';
@@ -2185,6 +2185,51 @@ $('#btn-refresh-displays').onclick = async () => {
 };
 
 $('#btn-test-media').onclick = () => run('library.addTestMedia');
+
+// ---------- posodobitve ----------
+let updPoll = null;
+function renderUpdate(u) {
+  if (!u) return;
+  const st = $('#upd-status');
+  const ins = $('#btn-upd-install');
+  st.classList.toggle('bad', !!u.error);
+  const txt = {
+    idle: '',
+    checking: 'Preverjam …',
+    none: `Imaš zadnjo verzijo (${u.current}).`,
+    available: `Na voljo je verzija ${u.latest} (imaš ${u.current}).`,
+    downloading: `Prenašam ${u.latest} … ${u.progress || 0} %`,
+    ready: `Prenos končan, zaganjam namestitev …`,
+    error: '',
+  }[u.status] || '';
+  st.textContent = u.error ? `${txt} ${u.error}`.trim() : txt;
+  ins.classList.toggle('hidden', !['available', 'ready'].includes(u.status));
+  ins.disabled = u.status === 'downloading';
+  ins.textContent = `Prenesi in namesti ${u.latest || ''}`.trim();
+  const pill = $('#btn-upd-pill');
+  pill.classList.toggle('hidden', !['available', 'downloading', 'ready'].includes(u.status));
+  pill.textContent = u.status === 'downloading' ? `Prenašam ${u.progress || 0} %` : `⬆ Nova verzija ${u.latest || ''}`;
+  if (u.status !== 'downloading' && updPoll) {
+    clearInterval(updPoll);
+    updPoll = null;
+  }
+}
+async function updCheck() {
+  if (!isDesktop) return;
+  renderUpdate({ status: 'checking' });
+  renderUpdate(await run('app.updateCheck'));
+}
+async function updInstall() {
+  if (state && state.program && !confirm('Na programu nekaj teče. Namestitev zapre Playout in ustavi izhod. Nadaljujem?')) return;
+  if (!confirm('Prenesem novo verzijo in zaženem namestitev? Playout se bo zaprl, v namestitvenem oknu klikni Naprej / Namesti, na koncu pusti obkljukano "Zaženi Playout".')) return;
+  updPoll = setInterval(async () => renderUpdate(await run('app.updateState')), 500);
+  renderUpdate(await run('app.updateState'));
+  await run('app.updateInstall');
+}
+$('#btn-upd-check').onclick = () => updCheck();
+$('#btn-upd-install').onclick = () => updInstall();
+$('#btn-upd-pill').onclick = () => updInstall();
+if (isDesktop) setTimeout(() => { run('app.updateCheck').then(renderUpdate).catch(() => {}); }, 15000);
 $('#btn-open-logs').onclick = () => run('app.openLogs');
 
 $('#dlg-settings').addEventListener('close', () => {

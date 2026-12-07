@@ -3,7 +3,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, dialog, ipcMain, session, shell, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, shell, screen, globalShortcut, net } = require('electron');
 const { Engine } = require('./engine/engine');
 const { listDisplays } = require('./engine/displays');
 const { Controller } = require('./controller');
@@ -13,6 +13,7 @@ const { OscListener } = require('./engine/osc');
 const { createServer } = require('./server');
 const { ALL_EXT } = require('./media');
 const { SysLoad } = require('./sysload');
+const { Updater } = require('./updater');
 
 const UI_PORT = 8088;
 
@@ -123,6 +124,7 @@ app.whenReady().then(async () => {
     trashItem: (p) => shell.trashItem(p),
   });
 
+  const updater = new Updater({ net, currentVersion: app.getVersion() });
   const extraActions = {
     'library.pickFiles': async (a) => {
       const res = await dialog.showOpenDialog(mainWindow, {
@@ -172,6 +174,15 @@ app.whenReady().then(async () => {
       return controller.importProject(f.filePaths[0], d.filePaths[0]);
     },
     'app.openLogs': () => shell.openPath(path.join(engineDir, 'logs')),
+    'app.updateCheck': () => updater.check(),
+    'app.updateState': () => updater.state,
+    'app.updateInstall': async () => {
+      if (!app.isPackaged) throw new Error('Posodobitev deluje samo v nameščeni aplikaciji');
+      if (updater.state.status !== 'ready') await updater.download();
+      updater.launchInstaller();
+      setTimeout(() => app.quit(), 1500);
+      return true;
+    },
     'titles.openTemplates': async () => {
       const dir = controller.userTemplatesFolder();
       await shell.openPath(dir);

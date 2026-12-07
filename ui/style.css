@@ -739,3 +739,9 @@ body.show .layout #mon-pgm { max-width: calc(var(--show-h, 42vh) * 16 / 9); }
 @container (max-width: 640px) { #lib-hint { display: none; } }
 body.show .ovl-list .group-empty { display: none; }
 body.show .ovl-list:not(:has(li)) { display: none; }
+
+.upd-box { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+.upd-status { color: var(--muted); font-size: 12px; }
+.upd-status.bad { color: #ff8a8c; }
+.upd-pill { border-color: var(--green); color: var(--green); }
+body.show .upd-pill { display: none; }

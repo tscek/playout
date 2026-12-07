@@ -228,11 +228,12 @@ class Controller extends EventEmitter {
   resolvedOutput() {
     const s = this.settings;
     if (s.programOutput === 'test' || s.programOutput === 'none') return s.programOutput;
+    // Zaslon prenosnika (in glavni zaslon z aplikacijo) nikoli ni samodejno izhod.
     if (s.programOutput === 'auto') {
-      const ext = this.displays.find((x) => !x.primary);
+      const ext = this.displays.find((x) => !x.primary && !x.internal);
       return ext ? ext.device : 'test';
     }
-    return this.displays.some((x) => x.device === s.programOutput) ? s.programOutput : 'test';
+    return this.displays.some((x) => x.device === s.programOutput && !x.internal) ? s.programOutput : 'test';
   }
 
   /** Zaslon za KEY ali '' (brez), 'test'. Isti zaslon kot PROGRAM ni dovoljen. */
@@ -240,7 +241,7 @@ class Controller extends EventEmitter {
     const k = this.settings.keyOutput;
     if (!k) return '';
     if (k === 'test') return 'test';
-    if (!this.displays.some((x) => x.device === k)) return '';
+    if (!this.displays.some((x) => x.device === k && !x.internal)) return '';
     return k === this.resolvedOutput() ? '' : k;
   }
 

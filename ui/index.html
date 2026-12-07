@@ -16,6 +16,7 @@
     <button id="dev-warn" class="btn dev-warn hidden" title="Naprava za akcije ni povezana. Klikni za Akcije."></button>
     <div id="conn-banner" class="conn-banner hidden">Povezava z aplikacijo prekinjena, ponovno povezujem …</div>
     <div class="spacer"></div>
+    <button id="btn-upd-pill" class="btn ghost upd-pill hidden" title="Na voljo je nova verzija Playout. Klikni za namestitev."></button>
     <button id="btn-show" class="btn ghost show-btn" title="Oddajni pogled: velik program, odštevalnik, playlista zaklenjena za urejanje">▶ Oddajni pogled</button>
     <button id="btn-layout" class="btn ghost" title="Postavitev zaslona">Postavitev ▾</button>
     <button id="btn-panic" class="btn panic" title="Program takoj na črno (ali logo) in brez zvoka. Klikni znova za izklop.">PANIKA</button>
@@ -329,6 +330,11 @@
       </div>
       <hr>
       <div class="about" id="about"></div>
+      <div class="upd-box" id="upd-box">
+        <button type="button" id="btn-upd-check" class="btn ghost small">Preveri posodobitve</button>
+        <button type="button" id="btn-upd-install" class="btn small hidden">Prenesi in namesti</button>
+        <span id="upd-status" class="upd-status"></span>
+      </div>
       <button type="button" id="btn-test-media" class="btn ghost small">Dodaj testne posnetke (sinhronizacija slike in zvoka)</button>
       <button type="button" id="btn-open-logs" class="btn ghost small">Odpri mapo z dnevniki motorja</button>
     </form>

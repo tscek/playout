@@ -15,7 +15,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public class PlayoutDisplay {
-  public int index; public string device; public string adapter; public string monitor;
+  public int index; public string device; public string adapter; public string monitor; public string monitorId;
   public bool active; public bool primary;
   public int x; public int y; public int width; public int height; public int hz;
 }
@@ -59,9 +59,11 @@ public static class PlayoutDisp {
       var m = new DEVMODE(); m.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
       bool hasMode = EnumDisplaySettings(d.DeviceName, -1, ref m);
       var mon = new DISPLAY_DEVICE(); mon.cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE));
-      string monName = EnumDisplayDevices(d.DeviceName, 0, ref mon, 0) ? mon.DeviceString : "";
+      bool hasMon = EnumDisplayDevices(d.DeviceName, 0, ref mon, 0);
+      string monName = hasMon ? mon.DeviceString : "";
+      string monId = hasMon ? mon.DeviceID : "";
       list.Add(new PlayoutDisplay {
-        index = (int)n, device = d.DeviceName, adapter = d.DeviceString, monitor = monName,
+        index = (int)n, device = d.DeviceName, adapter = d.DeviceString, monitor = monName, monitorId = monId,
         active = ((d.StateFlags & 1) != 0) && hasMode && m.dmPelsWidth > 0,
         primary = (d.StateFlags & 4) != 0,
         x = m.dmPositionX, y = m.dmPositionY, width = m.dmPelsWidth, height = m.dmPelsHeight,
@@ -72,8 +74,27 @@ public static class PlayoutDisp {
   }
 }
 "@
-ConvertTo-Json -InputObject @([PlayoutDisp]::List()) -Compress
+$conn = @()
+try {
+  $conn = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorConnectionParams -ErrorAction Stop | ForEach-Object {
+    @{ id = (($_.InstanceName -split '\\')[1]); tech = [int64]$_.VideoOutputTechnology }
+  })
+} catch { }
+ConvertTo-Json -InputObject @{ displays = @([PlayoutDisp]::List()); conn = $conn } -Compress -Depth 4
 `;
+
+// Vgrajen zaslon prenosnika (Windows: VideoOutputTechnology INTERNAL ali vgrajen DisplayPort/UDI).
+const INTERNAL_TECH = new Set([0x80000000, -0x80000000, 11, 13]);
+/** Vsakemu zaslonu doda internal: true, če je to zaslon prenosnika. */
+function markInternal(list, conn) {
+  const arr = Array.isArray(conn) ? conn : conn ? [conn] : [];
+  const internalIds = new Set(arr.filter((c) => c && INTERNAL_TECH.has(Number(c.tech))).map((c) => String(c.id || '').toUpperCase()));
+  for (const d of list) {
+    const hw = String(d.monitorId || '').split('\\')[1] || '';
+    d.internal = !!hw && internalIds.has(hw.toUpperCase());
+  }
+  return list;
+}
 
 /**
  * Rezervni seznam iz Electrona, če PowerShell ne deluje. Predpostavi, da je
@@ -93,6 +114,7 @@ function fromElectron(electronScreen) {
       monitor: d.label || `Zaslon ${i + 1}`,
       active: true,
       primary: d.id === primaryId,
+      internal: !!d.internal,
       x: r.x, y: r.y, width: r.width, height: r.height,
       hz: Math.round(d.displayFrequency || 0),
       approx: true,
@@ -122,13 +144,28 @@ function listDisplays(electronScreen) {
           problem = `${err.message} ${String(stderr || '').trim()}`.trim();
         } else {
           try {
-            list = JSON.parse(stdout.trim() || '[]').filter((d) => d.active);
+            const parsed = JSON.parse(stdout.trim() || '{}');
+            const raw = Array.isArray(parsed) ? parsed : parsed.displays || [];
+            const all = Array.isArray(raw) ? raw : [raw];
+            list = markInternal(all, parsed.conn).filter((d) => d.active);
             if (!list.length) problem = 'PowerShell ni vrnil nobenega zaslona';
           } catch (e) {
             problem = `Nepričakovan odgovor PowerShell: ${String(stdout).slice(0, 200)}`;
           }
         }
-        if (list && list.length) return resolve(list);
+        if (list && list.length) {
+          // Dodatno: Electron ve, kateri zaslon je vgrajen (prenosnik). Primerjamo po položaju.
+          if (electronScreen) {
+            try {
+              for (const e of electronScreen.getAllDisplays()) {
+                if (!e.internal) continue;
+                const r = typeof electronScreen.dipToScreenRect === 'function' ? electronScreen.dipToScreenRect(null, e.bounds) : e.bounds;
+                for (const d of list) if (d.x === r.x && d.y === r.y) d.internal = true;
+              }
+            } catch { /* ni pomembno */ }
+          }
+          return resolve(list);
+        }
         if (electronScreen) {
           const fb = fromElectron(electronScreen);
           fb.problem = problem;
@@ -142,9 +179,9 @@ function listDisplays(electronScreen) {
 
 function describeDisplay(d) {
   const name = d.monitor && d.monitor !== 'Generic PnP Monitor' ? d.monitor : d.adapter;
-  const prim = d.primary ? ', glavni' : '';
+  const prim = (d.primary ? ', glavni' : '') + (d.internal ? ', zaslon prenosnika' : '');
   if (d.approx) return `${d.monitor} – ${d.width}×${d.height} (položaj ${d.x}, ${d.y}${prim})`;
   return `${name} – ${d.width}×${d.height} @ ${d.hz} Hz (položaj ${d.x}, ${d.y}${prim})`;
 }
 
-module.exports = { listDisplays, describeDisplay };
+module.exports = { listDisplays, describeDisplay, markInternal };

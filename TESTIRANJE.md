@@ -1,3 +1,13 @@
+# Test v0.20.0: zaslon prenosnika nikoli ni izhod, posodobitve iz aplikacije
+
+1. **Zaslon prenosnika** (vgrajen zaslon) nikoli ni izhod PROGRAM ali KEY, tudi če je v Windows nastavljen kot drugi zaslon.
+   *Samodejno* izbere zunanji zaslon, ki ni glavni. Če ga ni, gre program v testno okno.
+   V Nastavitvah → Izhod PROGRAM zaslona prenosnika ni več na seznamu.
+2. **Posodobitve**: Nastavitve → spodaj **Preveri posodobitve**. Če je na voljo nova verzija, klikni **Prenesi in namesti**:
+   Playout prenese namestitev, se zapre in odpre namestitveno okno (Naprej / Namesti, na koncu pusti obkljukano *Zaženi Playout*).
+   Aplikacija ob zagonu tudi sama preveri, in če je nova verzija, se zgoraj pokaže zelen gumb **⬆ Nova verzija**.
+   (To deluje od te verzije naprej; to verzijo še namesti ročno.)
+
 # Test v0.19.1: testno okno brez zatikanja
 
 Ko izbran izhodni zaslon ni priklopljen, gre program v *testno okno* na glavnem zaslonu. To okno je bilo pod aplikacijo prekrito
