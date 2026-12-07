@@ -53,7 +53,9 @@ function screenConsumer({ display, keyOnly = false, name, windowedTest = false, 
   }
   lines.push(`<key-only>${keyOnly ? 'true' : 'false'}</key-only>`);
   lines.push('<stretch>uniform</stretch>');
-  lines.push('<vsync>true</vsync>');
+  // Testno okno je navadno okno pod aplikacijo: Windows prekrita okna z vsync močno upočasni
+  // (motor pade npr. na 18/25 sl/s), zato tam vsync izklopimo. Pravi izhod (zaslon čez cel ekran) ostane z vsync.
+  lines.push(`<vsync>${windowedTest ? 'false' : 'true'}</vsync>`);
   if (delayFrames > 0) lines.push(`<delay>${Math.round(delayFrames)}</delay>`);
   if (name) lines.push(`<name>${xmlEscape(name)}</name>`);
   lines.push('</screen>');

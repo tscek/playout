@@ -1,3 +1,9 @@
+# Test v0.19.1: testno okno brez zatikanja
+
+Ko izbran izhodni zaslon ni priklopljen, gre program v *testno okno* na glavnem zaslonu. To okno je bilo pod aplikacijo prekrito
+in Windows ga je upočasnil (motor je padel npr. na 18/25 sl/s, video se je zatikal). Zdaj testno okno teče brez čakanja na zaslon.
+Pravi izhod na drugem zaslonu ali ATEM-u deluje kot prej. Preveri: predvajaj video in poglej spodaj *Motor 25 / 25 sl/s*.
+
 # Test v0.19.0: postavitev zaslona in oddajni pogled
 
 Namesti novo verzijo čez staro. Privzeta postavitev ostane enaka kot prej (monitorji zgoraj), vse novo vklopiš sam.
