@@ -16,6 +16,8 @@
     <button id="dev-warn" class="btn dev-warn hidden" title="Naprava za akcije ni povezana. Klikni za Akcije."></button>
     <div id="conn-banner" class="conn-banner hidden">Povezava z aplikacijo prekinjena, ponovno povezujem …</div>
     <div class="spacer"></div>
+    <button id="btn-show" class="btn ghost show-btn" title="Oddajni pogled: velik program, odštevalnik, playlista zaklenjena za urejanje">▶ Oddajni pogled</button>
+    <button id="btn-layout" class="btn ghost" title="Postavitev zaslona">Postavitev ▾</button>
     <button id="btn-panic" class="btn panic" title="Program takoj na črno (ali logo) in brez zvoka. Klikni znova za izklop.">PANIKA</button>
     <label class="switch" title="Brez preview: klik na posnetek ga pošlje neposredno na program">
       <input type="checkbox" id="mode-preview">
@@ -25,6 +27,22 @@
     <button id="btn-log" class="btn ghost">Dnevnik</button>
     <button id="btn-settings" class="btn ghost">Nastavitve</button>
   </header>
+
+  <div id="layout-pop" class="pop layout-pop hidden">
+    <div class="pop-title">Postavitev</div>
+    <label><input type="radio" name="lay" value="top"> Monitorji zgoraj (privzeto)</label>
+    <label><input type="radio" name="lay" value="left"> Stranski stolpec levo</label>
+    <label><input type="radio" name="lay" value="right"> Stranski stolpec desno</label>
+    <hr>
+    <label><input type="checkbox" id="lay-compact"> Kompaktni monitorji (skrij vrstico s tipkami pod sliko)</label>
+    <div class="pop-title">Napis / grafika</div>
+    <label><input type="radio" name="gfxfold" value="open"> Razširjen</label>
+    <label><input type="radio" name="gfxfold" value="mini"> Zložen (samo GO in DOL)</label>
+    <label><input type="radio" name="gfxfold" value="closed"> Skrit (ena vrstica)</label>
+    <hr>
+    <button type="button" id="lay-reset" class="btn ghost small">Ponastavi postavitev</button>
+    <small class="muted">Ločnico med deli zaslona lahko povlečeš, dvoklik vrne privzeto.</small>
+  </div>
 
   <div id="action-bar" class="action-bar hidden"></div>
 
@@ -36,7 +54,7 @@
         <div class="mon-ctl">
           <span class="scrub-wrap"><input type="range" class="scrub" id="pvw-scrub" min="0" max="1000" value="0" title="Začetna točka: od kod se posnetek začne ob preklopu"></span>
         </div>
-        <div class="mon-ctl">
+        <div class="mon-ctl mon-tools">
           <span class="transport">
             <button class="tbtn" data-step="-1s" data-which="preview" title="1 sekunda nazaj">−1s</button>
             <button class="tbtn" data-step="-1f" data-which="preview" title="1 sličica nazaj">−1f</button>
@@ -44,10 +62,10 @@
             <button class="tbtn" data-step="+1f" data-which="preview" title="1 sličica naprej">+1f</button>
             <button class="tbtn" data-step="+1s" data-which="preview" title="1 sekunda naprej">+1s</button>
           </span>
-          <button class="btn ghost small mark" id="btn-mark-in">IN</button>
-          <button class="btn ghost small mark" id="btn-mark-out">OUT</button>
-          <button class="btn ghost small mark" id="btn-fit" title="Nastavitve vnosa: slika, barve, plasti, čas, zvok">⚙ Vnos</button>
-          <button class="btn ghost small mark" id="btn-layers" title="Plasti: več medijev hkrati (logo, slika, video) nad tem posnetkom">▤ Plasti</button>
+          <button class="btn ghost small mark edit-only" id="btn-mark-in">IN</button>
+          <button class="btn ghost small mark edit-only" id="btn-mark-out">OUT</button>
+          <button class="btn ghost small mark edit-only" id="btn-fit" title="Nastavitve vnosa: slika, barve, plasti, čas, zvok">⚙ Vnos</button>
+          <button class="btn ghost small mark edit-only" id="btn-layers" title="Plasti: več medijev hkrati (logo, slika, video) nad tem posnetkom">▤ Plasti</button>
           <span class="spacer"></span>
           <span class="vol"><button class="tbtn spk" id="pvw-mute" title="Utišaj ta posnetek">🔊</button><input type="range" id="pvw-vol" min="-40" max="10" step="0.5" title="Jakost tega posnetka (shrani se k posnetku)"><span id="pvw-vol-val"></span></span>
         </div>
@@ -57,8 +75,14 @@
       <div class="take" id="take-panel">
         <button id="btn-cut" class="btn take-btn cut" title="Takojšen preklop (Enter)">CUT<small>Enter</small></button>
         <button id="btn-auto" class="btn take-btn auto" title="Preklop s prehodom (preslednica)">AUTO<small>Preslednica</small></button>
+        <button id="tr-quick" class="tr-quick" title="Prehod za AUTO: klikni za hitro spremembo"></button>
+        <div id="tr-pop" class="pop tr-pop hidden">
+          <label class="mini">Prehod <select id="trq-type"></select></label>
+          <label class="mini">Trajanje (sličice) <input type="number" id="trq-frames" min="1" max="250" step="1"></label>
+          <label class="mini" id="trq-dir-wrap">Smer <select id="trq-dir"></select></label>
+        </div>
         <div class="gfx-box" id="gfx-box" title="Napisi in grafike iz seznama Čez program (spodaj v playlisti)">
-          <div class="gfx-head"><span>NAPIS / GRAFIKA</span>
+          <div class="gfx-head"><button class="tbtn gfx-fold" id="gfx-fold" title="Zloži / razširi razdelek"></button><span>NAPIS / GRAFIKA</span>
             <button class="tbtn" id="gfx-prev" title="Prejšnji v seznamu postane naslednji">◀</button>
             <button class="tbtn" id="gfx-nextb" title="Naslednji v seznamu">▶</button></div>
           <select id="gfx-src" class="mini-select gfx-src" title="Kaj preklapljata ◀ ▶ in GO: seznam Čez program ali osebe iz tabele"></select>
@@ -74,19 +98,6 @@
           </div>
           <div class="gfx-on" id="gfx-on"></div>
         </div>
-        <label class="mini">Prehod
-          <select id="tr-type"></select>
-        </label>
-        <label class="mini">Trajanje (sličice)
-          <input type="number" id="tr-frames" min="1" max="250" step="1">
-        </label>
-        <label class="mini" id="tr-dir-wrap">Smer
-          <select id="tr-dir"></select>
-        </label>
-        <label class="mini check"><input type="checkbox" id="auto-next"> Po preklopu naloži naslednjega</label>
-        <div class="mini master" title="Glavna jakost programa"><span><button class="tbtn spk" id="master-mute" title="Utišaj glavni izhod">🔊</button> Glavna jakost <span id="master-val"></span></span>
-          <input type="range" id="master-vol" min="-40" max="10" step="0.5">
-        </div>
         <div class="direct hidden" id="direct-panel">
           <div class="mini">Klik na posnetek:</div>
           <label class="mini check"><input type="radio" name="direct" value="cut"> takoj (CUT)</label>
@@ -97,10 +108,11 @@
       <div class="monitor pgm" id="mon-pgm">
         <div class="mon-head"><span class="mon-label">PROGRAM</span><span class="mon-name" id="pgm-name">—</span></div>
         <div class="mon-screen"><img id="pgm-img" alt=""><div class="mon-empty" id="pgm-empty">prazno</div></div>
+        <div class="show-bar" id="show-bar"><span class="show-count" id="show-count"></span><span class="show-next" id="show-next"></span></div>
         <div class="mon-ctl">
           <span class="scrub-wrap"><input type="range" class="scrub" id="pgm-scrub" min="0" max="1000" value="0" title="Premik po posnetku na programu (takoj na izhodu)"></span>
         </div>
-        <div class="mon-ctl">
+        <div class="mon-ctl mon-tools">
           <span class="transport">
             <button class="tbtn" data-step="-1s" data-which="program" title="1 sekunda nazaj">−1s</button>
             <button class="tbtn" data-step="-1f" data-which="program" title="1 sličica nazaj">−1f</button>
@@ -114,6 +126,9 @@
         <div class="mon-foot">
           <span id="pgm-time"></span>
           <span class="spacer"></span>
+        <div class="master" title="Glavna jakost programa"><span><button class="tbtn spk" id="master-mute" title="Utišaj glavni izhod">🔊</button> <span class="mlabel">Glavna</span> <span id="master-val"></span></span>
+          <input type="range" id="master-vol" min="-40" max="10" step="0.5">
+        </div>
           <button class="btn ghost small" id="btn-pgm-fade" title="Zatemni program s trajanjem prehoda">Zatemni</button>
           <button class="btn danger small" id="btn-pgm-clear" title="Takoj počisti program">Počisti</button>
         </div>
@@ -210,6 +225,26 @@
   <dialog id="dlg-settings" class="dialog">
     <form method="dialog">
       <h2>Nastavitve</h2>
+
+      <div class="field set-take">
+        <span>Preklop <small>(velja takoj)</small></span>
+        <label class="mini">Prehod
+          <select id="tr-type"></select>
+        </label>
+        <label class="mini">Trajanje (sličice)
+          <input type="number" id="tr-frames" min="1" max="250" step="1">
+        </label>
+        <label class="mini" id="tr-dir-wrap">Smer
+          <select id="tr-dir"></select>
+        </label>
+        <label class="mini check"><input type="checkbox" id="auto-next"> Po preklopu naloži naslednjega</label>
+        <small>Prehod lahko hitro spremeniš tudi s klikom pod gumbom AUTO.</small>
+      </div>
+
+      <div class="field">
+        <span>Postavitev zaslona</span>
+        <button type="button" id="btn-layout-reset" class="btn ghost small">Ponastavi postavitev (monitorji zgoraj, privzete velikosti)</button>
+      </div>
 
       <label class="field">
         <span>Video format</span>

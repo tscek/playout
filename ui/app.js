@@ -59,6 +59,7 @@ let selectedEntryId = null; // izbira v playlisti v načinu brez preview
 let targetGroupId = null; // skupina, v katero gre "+" pri mediju
 let drag = null; // { kind: 'media', id } ali { kind: 'entry', id }
 let openEntryId = null; // vnos z odprtimi nastavitvami
+let showMode = false; // oddajni pogled (nastavi applyView spodaj)
 
 const END_LABEL = { stop: 'ustavi', cut: 'naprej s CUT', mix: 'naprej s prehodom', loop: 'ponavljaj posnetek' };
 const END_ICON = { stop: '⏹', cut: '⏭ CUT', mix: '⏭ prehod', loop: '⟲' };
@@ -507,6 +508,7 @@ function renderPlaylist() {
     const name = el('input', 'group-name');
     name.value = g.name;
     name.title = 'Ime skupine (klikni za urejanje)';
+    name.readOnly = showMode;
     name.onclick = (ev) => ev.stopPropagation();
     name.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === 'Escape') name.blur(); };
     name.onchange = () => run('playlist.setGroup', { groupId: g.id, patch: { name: name.value } });
@@ -555,7 +557,7 @@ function renderPlaylist() {
         opt('zoom', 'kenBurns', 'Dinamični zoom: slike se počasi približujejo in oddaljujejo (Ken Burns).'),
         opt('zamegli', 'blur', 'Pokončne in ozke slike dobijo ob straneh zamegljeno isto sliko namesto črnine.'));
     }
-    const cue = el('button', 'item-btn', previewMode() ? '▶ v preview' : '▶ predvajaj');
+    const cue = el('button', 'item-btn keep', previewMode() ? '▶ v preview' : '▶ predvajaj');
     cue.title = previewMode() ? 'Prvi posnetek skupine v preview' : 'Prvi posnetek skupine na program';
     cue.onclick = (ev) => {
       ev.stopPropagation();
@@ -619,7 +621,7 @@ function renderPlaylist() {
       if (previewMode() && e.id === pvwEntry) li.classList.add('inpvw');
       if (!previewMode() && e.id === selectedEntryId) li.classList.add('selected');
       if (e.missing) li.classList.add('missing');
-      li.draggable = true;
+      li.draggable = !showMode;
       li.ondragstart = (ev) => {
         ev.stopPropagation();
         drag = { kind: 'entry', id: e.id };
@@ -662,7 +664,7 @@ function renderPlaylist() {
         n.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === 'Escape') n.blur(); };
         n.onblur = () => setTimeout(render, 0);
         dl.append(document.createTextNode('+'), n, document.createTextNode('s'));
-        const go = el('button', 'item-btn', '▶');
+        const go = el('button', 'item-btn keep', '▶');
         go.title = 'Sproži zdaj';
         go.disabled = e.missing;
         go.onclick = (ev) => { ev.stopPropagation(); run('actions.run', { id: e.actionId }); };
@@ -1259,6 +1261,30 @@ pvwMon.addEventListener('drop', (ev) => {
   });
 });
 
+/** Oddajni pogled: velik odštevalnik do konca posnetka na programu in kaj pride naslednje. */
+function renderShowBar(pt, pc) {
+  const c = $('#show-count');
+  const main = state.program ? String(pt || '').split('  ')[0] : '';
+  c.textContent = main;
+  c.className = 'show-count' + (pc === 'time-end' ? ' end' : pc === 'time-warn' ? ' warn' : '');
+  let next = null;
+  if (previewMode() && state.preview) next = state.preview.name;
+  else {
+    const pgmEntry = state.program && state.program.src && state.program.src.entryId;
+    for (const g of state.playlist || []) {
+      const i = g.items.findIndex((e) => e.id === pgmEntry);
+      if (i === -1) continue;
+      const n = g.items.slice(i + 1).find((e) => !e.kind || e.kind === 'media');
+      if (n) next = n.name;
+      break;
+    }
+  }
+  const nx = $('#show-next');
+  nx.innerHTML = '';
+  if (next) nx.append(document.createTextNode(previewMode() ? 'V preview: ' : 'Naslednji: '), el('b', '', next));
+  else nx.textContent = state.program ? 'Naslednji: —' : 'Program je prazen';
+}
+
 function renderTimes() {
   if (!state) return;
   renderMonCtl('pvw', state.preview, times[2]);
@@ -1267,6 +1293,7 @@ function renderTimes() {
   const el = $('#pgm-time');
   el.textContent = pt;
   el.className = pc;
+  if (showMode) renderShowBar(pt, pc);
   const [vt] = timeText(state.preview, times[2]);
   $('#pvw-time').textContent = state.preview && state.preview.type !== 'image' && times[2] && times[2].total
     ? `dolžina ${fmtTime(times[2].total)}`
@@ -1284,6 +1311,17 @@ function fillTakeControls() {
   if (document.activeElement !== $('#tr-frames')) $('#tr-frames').value = s.transitionFrames;
   if (document.activeElement !== $('#tr-dir')) $('#tr-dir').value = s.transitionDirection;
   $('#tr-dir-wrap').classList.toggle('hidden', !['WIPE', 'SLIDE', 'PUSH'].includes(s.transitionType));
+  const qType = $('#trq-type');
+  if (!qType.options.length) {
+    for (const [k, v] of Object.entries(state.transitions)) qType.add(new Option(v, k));
+    for (const [k, v] of Object.entries(state.directions)) $('#trq-dir').add(new Option(v, k));
+  }
+  if (document.activeElement !== qType) qType.value = s.transitionType;
+  if (document.activeElement !== $('#trq-frames')) $('#trq-frames').value = s.transitionFrames;
+  if (document.activeElement !== $('#trq-dir')) $('#trq-dir').value = s.transitionDirection;
+  $('#trq-dir-wrap').classList.toggle('hidden', !['WIPE', 'SLIDE', 'PUSH'].includes(s.transitionType));
+  const trName = String(state.transitions[s.transitionType] || s.transitionType).replace(/\s*\(.*\)\s*$/, '');
+  $('#tr-quick').textContent = `${trName} · ${s.transitionFrames} sl. ▾`;
   $('#auto-next').checked = !!s.autoNext;
   const mv = $('#master-vol');
   if (!mv.dragging) mv.value = s.masterVolumeDb || 0;
@@ -1317,6 +1355,7 @@ function render() {
     move: (deviceId, cam, pan, tilt, zoom) => api.call('ptz.move', { deviceId, cam, pan, tilt, zoom }).catch(() => {}),
   });
   renderEntryDialog();
+  scheduleFit();
   if (state.lastError && state.lastError !== render.lastError) showError(state.lastError);
   render.lastError = state.lastError;
 }
@@ -1634,6 +1673,7 @@ const HOTKEY_LABEL = {
   stepBackSec: 'Preview: sekunda nazaj', stepFwdSec: 'Preview: sekunda naprej',
   panic: 'PANIKA (vklop/izklop)', pause: 'Program: predvajaj/ustavi', fadeclear: 'Program: zatemni',
   titlesOff: 'Napisi: vsi dol',
+  viewShow: 'Oddajni pogled (vklop/izklop)',
   ovlGo: 'Napis: GO (naslednji)', ovlOff: 'Napis: vse dol', ovlNext: 'Napis: naslednji (oseba ali seznam)', ovlPrev: 'Napis: prejšnji',
 };
 
@@ -1655,6 +1695,7 @@ function runHotkey(cmd) {
   else if (cmd === 'ovlOff') run('ovl.off');
   else if (cmd === 'ovlNext' || cmd === 'ovlPrev') run('ovl.step', { dir: cmd === 'ovlNext' ? 1 : -1 });
   else if (cmd.startsWith('preset:')) run('actions.run', { id: cmd });
+  else if (cmd === 'viewShow') toggleShow();
 }
 
 let libSearch = '';
@@ -1730,37 +1771,217 @@ function setMonH(vh) {
   else document.documentElement.style.setProperty('--mon-h', `${vh}vh`);
 }
 setMonH(Number(lsGet(MON_H_KEY, '')) || null);
+
+// ---------- postavitev zaslona (v0.19) ----------
+// layout: 'top' (monitorji zgoraj, privzeto) | 'left' | 'right' (stranski stolpec)
+const LAYOUT_KEY = 'playout.layout';
+const SIDE_W_KEY = 'playout.sideW';
+const COMPACT_KEY = 'playout.compactMon';
+const GFX_FOLD_KEY = 'playout.gfxFold';
+const SHOW_KEY = 'playout.show';
+const view = {
+  layout: ['top', 'left', 'right'].includes(lsGet(LAYOUT_KEY, 'top')) ? lsGet(LAYOUT_KEY, 'top') : 'top',
+  compact: !!lsGet(COMPACT_KEY, false),
+  gfxFold: ['open', 'mini', 'closed'].includes(lsGet(GFX_FOLD_KEY, 'open')) ? lsGet(GFX_FOLD_KEY, 'open') : 'open',
+  show: !!lsGet(SHOW_KEY, false),
+};
+function setSideW(pct) {
+  if (pct == null) document.documentElement.style.removeProperty('--side-w');
+  else document.documentElement.style.setProperty('--side-w', `${pct}vw`);
+}
+setSideW(Number(lsGet(SIDE_W_KEY, '')) || null);
+const isSide = () => !view.show && view.layout !== 'top';
+
+function applyView() {
+  showMode = view.show;
+  const lay = $('.layout');
+  lay.classList.toggle('side', isSide());
+  lay.classList.toggle('right', isSide() && view.layout === 'right');
+  document.body.classList.toggle('show', view.show);
+  document.body.classList.toggle('compact-mon', view.compact);
+  const gb = $('#gfx-box');
+  gb.classList.toggle('mini', view.gfxFold === 'mini');
+  gb.classList.toggle('closed', view.gfxFold === 'closed');
+  const fb = $('#gfx-fold');
+  fb.textContent = view.gfxFold === 'open' ? '▾' : view.gfxFold === 'mini' ? '▴' : '▸';
+  fb.title = view.gfxFold === 'open' ? 'Zloži (ostaneta samo GO in DOL)' : view.gfxFold === 'mini' ? 'Skrij (ena vrstica)' : 'Razširi';
+  const sb = $('#btn-show');
+  sb.classList.toggle('on', view.show);
+  sb.textContent = view.show ? '✕ Izhod iz oddajnega pogleda' : '▶ Oddajni pogled';
+  $('#splitter').title = isSide() ? 'Povleci za širino stolpca (dvoklik = privzeto)' : 'Povleci za višino monitorjev (dvoklik = privzeto)';
+  for (const r of document.querySelectorAll('input[name=lay]')) r.checked = r.value === view.layout;
+  for (const r of document.querySelectorAll('input[name=gfxfold]')) r.checked = r.value === view.gfxFold;
+  $('#lay-compact').checked = view.compact;
+  if (state) render();
+  scheduleFit();
+}
+function saveView() {
+  lsSet(LAYOUT_KEY, view.layout);
+  lsSet(COMPACT_KEY, view.compact);
+  lsSet(GFX_FOLD_KEY, view.gfxFold);
+  lsSet(SHOW_KEY, view.show);
+  applyView();
+}
+function toggleShow() {
+  view.show = !view.show;
+  closePops();
+  saveView();
+}
+function resetLayout() {
+  Object.assign(view, { layout: 'top', compact: false, gfxFold: 'open' });
+  setMonH(null);
+  lsSet(MON_H_KEY, '');
+  setSideW(null);
+  lsSet(SIDE_W_KEY, '');
+  setLibW(null);
+  lsSet(LIB_W_KEY, '');
+  saveView();
+}
+
+/** Prilagodi srednji stolpec (gumbi drug ob drugem, ko so monitorji nizki) in velikost monitorjev v stranskem stolpcu. */
+let fitQueued = false;
+function scheduleFit() {
+  if (fitQueued) return;
+  fitQueued = true;
+  requestAnimationFrame(() => {
+    fitQueued = false;
+    fitLayout();
+  });
+}
+function fitLayout() {
+  const take = $('#take-panel');
+  const mons = $('.monitors');
+  take.style.maxHeight = '';
+  take.classList.remove('tight', 'scroll');
+  document.documentElement.style.removeProperty('--side-mon-w');
+  if (view.show) return;
+  if (!isSide()) {
+    const ref = [...document.querySelectorAll('.monitors .monitor')].filter((m) => m.offsetParent);
+    const h = Math.max(0, ...ref.map((m) => m.offsetHeight));
+    if (!h) return;
+    if (take.scrollHeight > h + 2) {
+      take.classList.add('tight');
+      if (take.scrollHeight > h + 2) take.classList.add('scroll');
+    }
+    take.style.maxHeight = `${Math.max(h, 120)}px`;
+    return;
+  }
+  // stranski stolpec: oba monitorja (ali samo program) naj prideta v višino stolpca
+  const screens = [...mons.querySelectorAll('.monitor .mon-screen')].filter((x) => x.offsetParent);
+  if (!screens.length) return;
+  const colW = mons.clientWidth;
+  for (let pass = 0; pass < 2; pass++) {
+    const sh = screens.reduce((n, x) => n + x.offsetHeight, 0);
+    const fixed = mons.scrollHeight - sh;
+    const per = (mons.clientHeight - fixed) / screens.length;
+    const w = Math.max(Math.min(colW, 280), Math.min(colW, (per * 16) / 9));
+    document.documentElement.style.setProperty('--side-mon-w', `${Math.floor(w)}px`);
+  }
+}
+new ResizeObserver(() => scheduleFit()).observe($('.monitors'));
+window.addEventListener('resize', () => scheduleFit());
+
 (() => {
   const sp = $('#splitter');
   let start = null;
   sp.addEventListener('pointerdown', (ev) => {
-    const scr = document.querySelector('.monitor:not(.hidden) .mon-screen') || document.querySelector('.mon-screen');
-    const h = scr ? scr.getBoundingClientRect().height : window.innerHeight * 0.42;
-    start = { y: ev.clientY, vh: (h / window.innerHeight) * 100 };
+    if (isSide()) {
+      start = { side: true };
+    } else {
+      const scr = document.querySelector('.monitor:not(.hidden) .mon-screen') || document.querySelector('.mon-screen');
+      const h = scr ? scr.getBoundingClientRect().height : window.innerHeight * 0.42;
+      start = { y: ev.clientY, vh: (h / window.innerHeight) * 100 };
+    }
     sp.setPointerCapture(ev.pointerId);
     sp.classList.add('drag');
     document.body.classList.add('resizing');
   });
   sp.addEventListener('pointermove', (ev) => {
     if (!start) return;
-    const vh = Math.max(12, Math.min(70, start.vh + ((ev.clientY - start.y) / window.innerHeight) * 100));
+    if (start.side) {
+      const x = view.layout === 'right' ? window.innerWidth - ev.clientX : ev.clientX;
+      const vw = Math.max(18, Math.min(70, (x / window.innerWidth) * 100));
+      setSideW(Math.round(vw * 10) / 10);
+      scheduleFit();
+      return;
+    }
+    const vh = Math.max(8, Math.min(70, start.vh + ((ev.clientY - start.y) / window.innerHeight) * 100));
     setMonH(Math.round(vh * 10) / 10);
+    scheduleFit();
   });
   const end = () => {
     if (!start) return;
+    const wasSide = start.side;
     start = null;
     sp.classList.remove('drag');
     document.body.classList.remove('resizing');
-    const v = document.documentElement.style.getPropertyValue('--mon-h');
-    lsSet(MON_H_KEY, v ? String(parseFloat(v)) : '');
+    if (wasSide) {
+      const v = document.documentElement.style.getPropertyValue('--side-w');
+      lsSet(SIDE_W_KEY, v ? String(parseFloat(v)) : '');
+    } else {
+      const v = document.documentElement.style.getPropertyValue('--mon-h');
+      lsSet(MON_H_KEY, v ? String(parseFloat(v)) : '');
+    }
+    scheduleFit();
   };
   sp.addEventListener('pointerup', end);
   sp.addEventListener('pointercancel', end);
   sp.addEventListener('dblclick', () => {
-    setMonH(null);
-    lsSet(MON_H_KEY, '');
+    if (isSide()) {
+      setSideW(null);
+      lsSet(SIDE_W_KEY, '');
+    } else {
+      setMonH(null);
+      lsSet(MON_H_KEY, '');
+    }
+    scheduleFit();
   });
 })();
+
+// Pojavna okna: Postavitev, hitri prehod
+function closePops() {
+  for (const p of document.querySelectorAll('.pop')) p.classList.add('hidden');
+}
+function openPop(pop, anchor) {
+  const was = !pop.classList.contains('hidden');
+  closePops();
+  if (was) return;
+  pop.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  const h = pop.offsetHeight;
+  let left = Math.min(r.left, window.innerWidth - w - 8);
+  let top = r.bottom + 4;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+  pop.style.left = `${Math.max(8, left)}px`;
+  pop.style.top = `${top}px`;
+}
+document.addEventListener('pointerdown', (ev) => {
+  if (ev.target.closest && (ev.target.closest('.pop') || ev.target.closest('#btn-layout') || ev.target.closest('#tr-quick'))) return;
+  closePops();
+});
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closePops(); });
+$('#btn-layout').onclick = () => openPop($('#layout-pop'), $('#btn-layout'));
+$('#tr-quick').onclick = () => {
+  fillTakeControls();
+  openPop($('#tr-pop'), $('#tr-quick'));
+};
+$('#btn-show').onclick = () => toggleShow();
+for (const r of document.querySelectorAll('input[name=lay]')) r.onchange = () => { view.layout = r.value; saveView(); };
+for (const r of document.querySelectorAll('input[name=gfxfold]')) r.onchange = () => { view.gfxFold = r.value; saveView(); };
+$('#lay-compact').onchange = (e) => { view.compact = e.target.checked; saveView(); };
+$('#lay-reset').onclick = () => { resetLayout(); closePops(); };
+$('#btn-layout-reset').onclick = () => resetLayout();
+$('#gfx-fold').onclick = (ev) => {
+  ev.stopPropagation();
+  view.gfxFold = view.gfxFold === 'open' ? 'mini' : view.gfxFold === 'mini' ? 'closed' : 'open';
+  saveView();
+};
+$('#trq-type').onchange = (e) => settingsPatch({ transitionType: e.target.value });
+$('#trq-frames').onchange = (e) => settingsPatch({ transitionFrames: parseInt(e.target.value, 10) || 12 });
+$('#trq-dir').onchange = (e) => settingsPatch({ transitionDirection: e.target.value });
+for (const id of ['#trq-frames']) $(id).addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ev.target.blur(); });
+applyView();
 
 let hotkeyCapture = null; // ukaz, ki mu ravno nastavljamo tipko
 

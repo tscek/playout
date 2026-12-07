@@ -1,3 +1,21 @@
+# Test v0.19.0: postavitev zaslona in oddajni pogled
+
+Namesti novo verzijo čez staro. Privzeta postavitev ostane enaka kot prej (monitorji zgoraj), vse novo vklopiš sam.
+
+1. **Ožji srednji stolpec**: *Prehod*, *Trajanje* in *Po preklopu naloži naslednjega* so v **Nastavitvah** (razdelek Preklop, velja takoj).
+   Pod gumbom AUTO piše trenutni prehod (npr. *Preliv · 12 sl.*): klik odpre majhen meni za hitro spremembo.
+   **Glavna jakost** je zdaj v spodnji vrstici monitorja Program.
+2. **Napis / grafika se zloži**: puščica ▾ levo v glavi razdelka: razširjen → zložen (samo GO in DOL) → skrit (ena vrstica).
+3. **Majhni monitorji**: ko ločnico povlečeš visoko, se CUT in AUTO (ter GO in DOL) postavita drug ob drugega, zato se spodnji del
+   lahko dvigne čisto gor. Pri ozkih monitorjih se skrijejo manj pomembni gumbi pod sliko.
+4. **Postavitev ▾** (zgoraj): *Monitorji zgoraj* (kot prej), *Stranski stolpec levo* ali *desno* (Preview, gumbi in Program v enem
+   stolpcu, desno Mediji in Playlist). Širino stolpca povlečeš z ločnico, dvoklik vrne privzeto.
+   *Kompaktni monitorji* skrije vrstico −1s/−1f/IN/OUT. *Ponastavi postavitev* vrne vse na privzeto (tudi v Nastavitvah).
+5. **▶ Oddajni pogled** (zgoraj): velik Program, **velik odštevalnik** do konca posnetka (rdeč zadnjih 10 s) in kaj pride naslednje,
+   desno Preview, CUT/AUTO in napis, spodaj playlista. Playlista je zaklenjena: klik izbere naslednjega, vlečenje, brisanje in urejanje
+   ni mogoče. Mediji, Akcije in Nastavitve so skriti. Izhod z gumbom *✕ Izhod iz oddajnega pogleda*.
+   Bližnjico (npr. F9) lahko nastaviš v Nastavitve → Bližnjice → *Oddajni pogled*.
+
 # Test v0.18.0: napisi s podatki iz tabel {Tabela.Stolpec}, preklapljanje oseb pod CUT/AUTO, napisi v playlisti
 
 Namesti novo verzijo čez staro. Vsebuje tudi vse iz v0.17.0 (opis spodaj). Tabele iz v0.17 se pretvorijo same:

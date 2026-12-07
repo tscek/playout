@@ -202,7 +202,7 @@ function renderOverlays() {
     if (o.onAir) li.classList.add('onair');
     if (o.id === S.next) li.classList.add('next');
     if (o.missing) li.classList.add('missing');
-    li.draggable = true;
+    li.draggable = !document.body.classList.contains('show');
     li.ondragstart = (ev) => {
       ovlDrag = o.id;
       ev.dataTransfer.effectAllowed = 'move';
@@ -232,8 +232,8 @@ function renderOverlays() {
       return b;
     };
     row.append(
-      btn('▶', 'Takoj čez program', () => run('ovl.go', { id: o.id })),
-      o.onAir ? btn('■', 'Dol s programa', () => run('ovl.off', { id: o.id })) : el('span', 'item-btn-gap'),
+      btn('▶', 'Takoj čez program', () => run('ovl.go', { id: o.id }), 'item-btn keep'),
+      o.onAir ? btn('■', 'Dol s programa', () => run('ovl.off', { id: o.id }), 'item-btn keep') : el('span', 'item-btn-gap'),
       btn('⚙', 'Nastavitve: trajanje, ostane, položaj, velikost', () => { ovlOpenId = ovlOpenId === o.id ? null : o.id; renderOverlays(); },
         'item-btn' + (ovlOpenId === o.id ? ' active' : '')),
       btn('▲', 'Gor', () => run('ovl.move', { id: o.id, index: i - 1 })),

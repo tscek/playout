@@ -215,6 +215,7 @@ app.whenReady().then(async () => {
     if (!st.globalHotkeys) return;
     const failed = [];
     for (const [cmd, acc] of Object.entries(st.hotkeys || {})) {
+      if (cmd === 'viewShow') continue; // samo v oknu aplikacije
       if (!acc || !/(^|\+)(F\d{1,2})$|Ctrl\+|Alt\+|CommandOrControl\+/.test(acc)) continue;
       try {
         const ok = globalShortcut.register(acc, () => {
