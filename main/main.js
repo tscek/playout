@@ -13,6 +13,7 @@ const { OscListener } = require('./engine/osc');
 const { createServer } = require('./server');
 const { ALL_EXT } = require('./media');
 const { SysLoad } = require('./sysload');
+const firewall = require('./firewall');
 const { Updater } = require('./updater');
 
 const UI_PORT = 8088;
@@ -175,6 +176,11 @@ app.whenReady().then(async () => {
     },
     'app.openLogs': () => shell.openPath(path.join(engineDir, 'logs')),
     'app.updateCheck': () => updater.check(),
+    'lan.firewall': () => firewall.status(process.execPath, 8090),
+    'lan.firewallFix': async () => {
+      await firewall.fix(process.execPath, 8090);
+      return firewall.status(process.execPath, 8090);
+    },
     'sys.power': () => ({ onBattery: !!powerMonitor.isOnBatteryPower() }),
     'app.updateState': () => updater.state,
     'app.updateInstall': async () => {

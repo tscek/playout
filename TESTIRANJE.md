@@ -1,3 +1,15 @@
+# Test v0.22.0: nov oddajni pogled, izklop slike, tablica in požarni zid
+
+1. **Oddajni pogled** (zgoraj *▶ Oddajni pogled*): levo playlista po celi višini, desno zgoraj PREVIEW in PROGRAM,
+   pod njima velik čas *DO KONCA* (zadnjih 10 s utripa rdeče), *NASLEDNJI / V PREVIEW*, *PLAYLISTA ŠE* (skupni preostali čas,
+   "+" pomeni, da nekaterim vnosom dolžina ni znana), *URA* in velika CUT / AUTO. Playlista sama drsi za posnetkom na programu
+   (rdeč), naslednji je zelen. Gumb *Skrij preview* pokaže samo velik program.
+2. **🖵 Slika** (zgoraj) ali **Slika: VKL/IZKL** na tablici: izklopi sliko na monitorjih, da računalnik in motor delata manj.
+   Izhod na zaslon/ATEM dela naprej normalno. Na monitorju klikni *Vklopi sliko* za vklop.
+3. **Tablica se ne poveže**: Nastavitve → *Tablica* zdaj pokaže stanje požarnega zidu Windows. Ob vklopu Playout sam vpraša
+   za dovoljenje (okno Windows, klikni **Da**). Če je zid še blokiran, klikni **Dovoli v požarnem zidu**. Navidezni omrežni
+   vmesniki (vEthernet, VPN) so posivljeni in nimajo QR kode. Pod *Tablica se ne poveže?* so navodila.
+
 # Test v0.21.0: QR koda, nastavitve v zavihkih, obnova po sesutju, pregled pred oddajo, slušalke, pregled posnetkov
 
 1. **QR koda**: Nastavitve → *Tablica* → vklopi. S kamero telefona skeniraj kodo: odpre upravljanje in sam vpiše PIN.

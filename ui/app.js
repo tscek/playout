@@ -109,6 +109,15 @@ function startMonitor(img, ch) {
     if (img.dataset.stale === '1') connect();
   }, 5000);
 }
+function renderMonOff() {
+  const off = !!state && state.settings.monitorsOn === false;
+  document.body.classList.toggle('mons-off', off);
+  $('#btn-mon').classList.toggle('active', !off);
+  $('#btn-mon').textContent = off ? '🖵 Slika: izkl.' : '🖵 Slika';
+}
+const setMonitors = (on) => run('monitors.set', { on });
+$('#btn-mon').onclick = () => setMonitors(!(state && state.settings.monitorsOn !== false) );
+for (const b of document.querySelectorAll('[data-mon-on]')) b.onclick = () => setMonitors(true);
 startMonitor($('#pvw-img'), 2);
 startMonitor($('#pgm-img'), 1);
 
@@ -509,6 +518,8 @@ function renderPlaylist() {
   const pgmEntry = state.program && state.program.src && state.program.src.entryId;
   const pvwEntry = state.preview && state.preview.src && state.preview.src.entryId;
   const tg = targetGroup();
+  const nx = showMode && !previewMode() ? nextEntryAfterProgram() : null;
+  const nextId = nx && nx.id;
 
   state.playlist.forEach((g, gi) => {
     const wrap = el('div', 'group' + (tg && tg.id === g.id && state.playlist.length > 1 ? ' target' : ''));
@@ -642,6 +653,7 @@ function renderPlaylist() {
       if (e.id === pgmEntry) li.classList.add('onair');
       if (previewMode() && e.id === pvwEntry) li.classList.add('inpvw');
       if (!previewMode() && e.id === selectedEntryId) li.classList.add('selected');
+      if (showMode && !previewMode() && nextId && e.id === nextId) li.classList.add('next-up');
       if (e.missing) li.classList.add('missing');
       li.draggable = !showMode;
       li.ondragstart = (ev) => {
@@ -754,7 +766,24 @@ function renderPlaylist() {
     wrap.append(ul);
     box.append(wrap);
   });
+  // Oddajni pogled: playlista sama sledi posnetku na programu.
+  if (showMode && pgmEntry && pgmEntry !== lastScrolledPgm) {
+    const li = box.querySelector('li.onair');
+    if (li) {
+      lastScrolledPgm = pgmEntry;
+      // samo seznam (ne cele strani): poiščemo najbližji drsni okvir
+      let sc = li.parentElement;
+      while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+      if (sc && sc !== document.body) {
+        const r = li.getBoundingClientRect();
+        const c = sc.getBoundingClientRect();
+        sc.scrollTo({ top: sc.scrollTop + (r.top - c.top) - (c.height - r.height) / 2, behavior: 'smooth' });
+      }
+    }
+  }
+  if (!showMode) lastScrolledPgm = null;
 }
+let lastScrolledPgm = null;
 
 /** Izbira akcije ali preseta (vrednost: id akcije ali preset:<id>). */
 function actionSelect(value) {
@@ -1290,28 +1319,82 @@ pvwMon.addEventListener('drop', (ev) => {
 });
 
 /** Oddajni pogled: velik odštevalnik do konca posnetka na programu in kaj pride naslednje. */
+/** Naslednji medijski vnos za tistim na programu (v isti skupini). */
+function nextEntryAfterProgram() {
+  const pgmEntry = state.program && state.program.src && state.program.src.entryId;
+  if (!pgmEntry) return null;
+  for (const g of state.playlist || []) {
+    const i = g.items.findIndex((e) => e.id === pgmEntry);
+    if (i === -1) continue;
+    return g.items.slice(i + 1).find((e) => !e.kind || e.kind === 'media') || null;
+  }
+  return null;
+}
+
+/** Dolžina vnosa v sekundah (null = neznana ali v zanki). */
+function entrySeconds(e, g) {
+  if (e.loop || e.end === 'loop') return null;
+  if (e.type === 'image') return e.seconds || (g && g.imageSeconds) || null;
+  const lm = state.library.find((x) => x.id === e.mediaId);
+  const d = lm && lm.info && lm.info.duration;
+  if (!d) return null;
+  return Math.max(0, (e.outSec || d) - (e.inSec || 0));
+}
+
+/** Koliko je še do konca skupine, v kateri je program (trenutni + naslednji vnosi). */
+function playlistLeft() {
+  const p = state.program;
+  const pgmEntry = p && p.src && p.src.entryId;
+  if (!pgmEntry) return null;
+  for (const g of state.playlist || []) {
+    const i = g.items.findIndex((e) => e.id === pgmEntry);
+    if (i === -1) continue;
+    let left = 0;
+    let unknown = false;
+    if (p.type === 'image') {
+      const l = imageLeft(p);
+      if (l === null) unknown = true;
+      else left += Math.max(0, l);
+    } else {
+      const t = times[1];
+      if (!t || !t.total || p.loop) unknown = true;
+      else left += Math.max(0, (p.outSec || t.total) - t.elapsed);
+    }
+    for (const e of g.items.slice(i + 1)) {
+      if (e.kind && e.kind !== 'media') continue;
+      const s = entrySeconds(e, g);
+      if (s === null) unknown = true;
+      else left += s;
+      if (e.end === 'stop') break;
+    }
+    return { left, unknown };
+  }
+  return null;
+}
+
 function renderShowBar(pt, pc) {
   const c = $('#show-count');
   const main = state.program ? String(pt || '').split('  ')[0] : '';
-  c.textContent = main;
-  c.className = 'show-count' + (pc === 'time-end' ? ' end' : pc === 'time-warn' ? ' warn' : '');
+  c.textContent = main || '—';
+  c.className = 'show-count' + (pc === 'time-end' || pc === 'time-warn' ? ' end' : '');
   let next = null;
   if (previewMode() && state.preview) next = state.preview.name;
   else {
-    const pgmEntry = state.program && state.program.src && state.program.src.entryId;
-    for (const g of state.playlist || []) {
-      const i = g.items.findIndex((e) => e.id === pgmEntry);
-      if (i === -1) continue;
-      const n = g.items.slice(i + 1).find((e) => !e.kind || e.kind === 'media');
-      if (n) next = n.name;
-      break;
-    }
+    const n = nextEntryAfterProgram();
+    if (n) next = n.name;
   }
+  $('#show-next-label').textContent = previewMode() && state.preview ? 'V PREVIEW' : 'NASLEDNJI';
   const nx = $('#show-next');
-  nx.innerHTML = '';
-  if (next) nx.append(document.createTextNode(previewMode() ? 'V preview: ' : 'Naslednji: '), el('b', '', next));
-  else nx.textContent = state.program ? 'Naslednji: —' : 'Program je prazen';
+  nx.textContent = next || (state.program ? '—' : 'Program je prazen');
+  nx.title = next || '';
+  const pl = playlistLeft();
+  $('#show-total').textContent = pl ? `${fmtTime(Math.ceil(pl.left))}${pl.unknown ? ' +' : ''}` : '—';
+  $('#show-total').title = pl && pl.unknown ? 'Nekaterim vnosom dolžina ni znana (zanka ali še ni prebrana), zato je čas lahko daljši.' : '';
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  $('#show-clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+setInterval(() => { if (showMode && state) renderShowBar(...timeText(state.program, times[1])); }, 1000);
 
 function renderTimes() {
   if (!state) return;
@@ -1365,6 +1448,7 @@ function fillTakeControls() {
 function render() {
   if (!state) return;
   renderEngine();
+  renderMonOff();
   renderProject();
   renderLibrary();
   renderPlaylist();
@@ -1813,6 +1897,7 @@ const view = {
   compact: !!lsGet(COMPACT_KEY, false),
   gfxFold: ['open', 'mini', 'closed'].includes(lsGet(GFX_FOLD_KEY, 'open')) ? lsGet(GFX_FOLD_KEY, 'open') : 'open',
   show: !!lsGet(SHOW_KEY, false),
+  showPvw: lsGet('playout.showPvw', true) !== false,
 };
 function setSideW(pct) {
   if (pct == null) document.documentElement.style.removeProperty('--side-w');
@@ -1827,6 +1912,8 @@ function applyView() {
   lay.classList.toggle('side', isSide());
   lay.classList.toggle('right', isSide() && view.layout === 'right');
   document.body.classList.toggle('show', view.show);
+  document.body.classList.toggle('show-nopvw', view.show && !view.showPvw);
+  $('#btn-show-pvw').textContent = view.showPvw ? 'Skrij preview' : 'Pokaži preview';
   document.body.classList.toggle('compact-mon', view.compact);
   const gb = $('#gfx-box');
   gb.classList.toggle('mini', view.gfxFold === 'mini');
@@ -1849,8 +1936,13 @@ function saveView() {
   lsSet(COMPACT_KEY, view.compact);
   lsSet(GFX_FOLD_KEY, view.gfxFold);
   lsSet(SHOW_KEY, view.show);
+  lsSet('playout.showPvw', view.showPvw);
   applyView();
 }
+$('#btn-show-pvw').onclick = () => {
+  view.showPvw = !view.showPvw;
+  saveView();
+};
 function toggleShow() {
   view.show = !view.show;
   closePops();
@@ -2224,8 +2316,8 @@ async function renderLan() {
   const qrs = $('#lan-qr');
   qrs.innerHTML = '';
   for (const u of info.urls) {
-    const c = el('code', 'lan-url', u.url);
-    c.title = u.name;
+    const c = el('code', 'lan-url' + (u.virtual ? ' virtual' : ''), u.url);
+    c.title = u.virtual ? `${u.name} (navidezni vmesnik, verjetno ne deluje)` : u.name;
     box.append(c, ' ');
     if (u.qr) {
       const q = el('div', 'lan-qr-item');
@@ -2237,10 +2329,46 @@ async function renderLan() {
   $('#lan-pin').textContent = info.pin;
   $('#lan-status').textContent = info.error ? `Napaka: ${info.error}` : info.running ? `Vklopljeno. Povezanih tablic: ${info.clients}.` : 'Zaganjam …';
   $('#lan-status').className = info.error ? 'bad' : 'info';
+  renderFirewall(false);
 }
+let fwBusy = false;
+async function renderFirewall(autoFix) {
+  const box = $('#lan-fw');
+  const fw = await run('lan.firewall').catch(() => null);
+  if (!fw || !fw.supported) {
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  const pub = (fw.profiles || []).includes('Public');
+  let t;
+  if (fw.ok) t = '✓ Požarni zid Windows dovoli povezave tablice.';
+  else if (fw.block) t = '⚠ Požarni zid Windows blokira Playout. Tablica se ne bo mogla povezati.';
+  else if (fw.unknown) t = 'Stanja požarnega zidu ni bilo mogoče preveriti.';
+  else t = '⚠ Požarni zid Windows še nima dovoljenja za tablico.';
+  if (pub && !fw.ok) t += ' Omrežje je označeno kot javno.';
+  $('#lan-fw-text').textContent = t;
+  box.classList.toggle('bad', !fw.ok);
+  $('#btn-lan-fw').classList.toggle('hidden', !!fw.ok);
+  if (autoFix && !fw.ok && !fwBusy) fixFirewall();
+}
+async function fixFirewall() {
+  fwBusy = true;
+  $('#lan-fw-text').textContent = 'Potrdi okno Windows (Da), da Playout doda dovoljenje …';
+  try {
+    await run('lan.firewallFix');
+  } finally {
+    fwBusy = false;
+  }
+  renderFirewall(false);
+}
+$('#btn-lan-fw').onclick = () => fixFirewall();
 $('#set-lan').onchange = async (e) => {
   await settingsPatch({ lanRemote: e.target.checked });
-  setTimeout(renderLan, 300);
+  setTimeout(async () => {
+    await renderLan();
+    if (e.target.checked) renderFirewall(true);
+  }, 300);
 };
 $('#btn-lan-pin').onclick = async () => {
   await settingsPatch({ lanPin: 'new' });

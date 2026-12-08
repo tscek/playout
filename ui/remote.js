@@ -136,6 +136,10 @@ function startMonitor() {
   img.onerror = () => setTimeout(() => { if (monOn) startMonitor(); }, 2000);
   img.src = `/monitor/1.mjpg?fps=5&pin=${encodeURIComponent(pin)}&t=${Date.now()}`;
 }
+$('#r-pcmon').onclick = () => {
+  if (!state) return;
+  run('monitors.set', { on: state.settings.monitorsOn === false });
+};
 $('#r-mon-toggle').onclick = () => {
   monOn = !monOn;
   lsSet('remoteMon', monOn ? '1' : '0');
@@ -186,6 +190,10 @@ function render() {
   $('#r-cut').disabled = !pm || !state.preview;
   $('#r-auto').disabled = !pm || !state.preview;
   $('#r-panic').classList.toggle('on', !!state.panic);
+  const pcOn = state.settings.monitorsOn !== false;
+  $('#r-pcmon').textContent = pcOn ? 'Slika: VKL' : 'Slika: IZKL';
+  $('#r-pcmon').classList.toggle('off', !pcOn);
+  $('#r-mon-offmsg').classList.toggle('hidden', pcOn);
   $('#r-panic').title = state.panic ? 'Panika je vklopljena – tapni za izklop' : 'Drži za paniko';
   renderNow();
   renderGfx();

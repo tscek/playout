@@ -49,6 +49,7 @@ const DEFAULT_SETTINGS = {
   programOutput: 'auto', // 'auto' = prvi zaslon, ki ni glavni; 'test' = okno; sicer ime zaslona (npr. \\.\DISPLAY2)
   audioDevice: '', // '' = privzeta naprava sistema
   previewAudioDevice: '', // '' = preview brez zvoka; sicer naprava za slušalke
+  monitorsOn: true, // slika na monitorjih (izklop prihrani moč motorja)
   lanRemote: false, // tablica prek omrežja
   lanPin: '', // 6 številk
   keyOutput: '', // key & fill: zaslon za KEY (črno-belo prosojnost); '' = brez, 'test' = testno okno
@@ -536,7 +537,7 @@ class Controller extends EventEmitter {
 
   async updateSettings(patch) {
     const allowed = ['videoMode', 'programOutput', 'audioDevice', 'previewAudioDevice', 'audioDelayFrames', 'keyOutput'];
-    const operational = ['transitionType', 'transitionFrames', 'transitionDirection', 'previewMode', 'directTake', 'autoNext', 'panicSource', 'masterVolumeDb', 'masterMuted', 'fadeSeconds', 'hotkeys', 'globalHotkeys', 'lanRemote', 'lanPin'];
+    const operational = ['transitionType', 'transitionFrames', 'transitionDirection', 'previewMode', 'directTake', 'autoNext', 'panicSource', 'masterVolumeDb', 'masterMuted', 'fadeSeconds', 'hotkeys', 'globalHotkeys', 'lanRemote', 'lanPin', 'monitorsOn'];
     const next = { ...this.settings };
     for (const k of [...allowed, ...operational]) if (k in patch) next[k] = patch[k];
     if (!TRANSITIONS[next.transitionType]) next.transitionType = 'MIX';
@@ -557,6 +558,7 @@ class Controller extends EventEmitter {
     next.hotkeys = normHotkeys(next.hotkeys);
     next.globalHotkeys = !!next.globalHotkeys;
     next.lanRemote = !!next.lanRemote;
+    next.monitorsOn = next.monitorsOn !== false;
     if (next.lanPin === 'new' || (next.lanRemote && !/^\d{6}$/.test(String(next.lanPin || '')))) {
       next.lanPin = String(require('crypto').randomInt(0, 1000000)).padStart(6, '0');
     }
@@ -566,6 +568,7 @@ class Controller extends EventEmitter {
     const panicChanged = next.panicSource !== this.settings.panicSource;
     const transitionChanged = ['transitionType', 'transitionFrames', 'transitionDirection'].some((k) => next[k] !== this.settings[k]);
 
+    const monitorsChanged = next.monitorsOn !== (this.settings.monitorsOn !== false);
     const engineRelevant = allowed.some((k) => next[k] !== this.settings[k]);
     this.settings = next;
     writeJson(this.settingsFile, this.settings);
@@ -579,6 +582,7 @@ class Controller extends EventEmitter {
       await this.engine.restart(this.engineOptions());
       return;
     }
+    if (monitorsChanged && this.engine.status === 'running') await this._applyMonitors().catch(() => {});
     if (panicChanged && this.panic && this.engine.status === 'running') await this._applyPanic().catch(() => {});
     if (masterChanged && !this.panic && this.engine.status === 'running') await this._applyMaster().catch(() => {});
     // Samodejno nadaljevanje ima prehod pripet v ozadje; ob spremembi prehoda ga pripravimo znova.
@@ -2436,8 +2440,20 @@ class Controller extends EventEmitter {
     }
   }
 
-  async _addMonitors() {
+  async _applyMonitors() {
     if (!this.monitors) return;
+    if (this.settings.monitorsOn === false) {
+      for (const ch of Object.keys(this.monitors)) await this.engine.send(`REMOVE ${ch}-${MONITOR_CONSUMER}`).catch(() => {});
+      for (const m of Object.values(this.monitors)) m.latest = null;
+      this.engine._log('Slika monitorjev izklopljena (varčevanje z močjo)');
+    } else {
+      await this._addMonitors();
+      this.engine._log('Slika monitorjev vklopljena');
+    }
+  }
+
+  async _addMonitors() {
+    if (!this.monitors || this.settings.monitorsOn === false) return;
     for (const [ch, m] of Object.entries(this.monitors)) {
       try {
         await this.engine.send(m.addCommand(MONITOR_CONSUMER));
@@ -2449,9 +2465,9 @@ class Controller extends EventEmitter {
 
   async _onMonitorLost(ch) {
     // Monitor je samo za ogled; če se prekine, ga v miru dodamo znova.
-    if (this.engine.status !== 'running' || !this.monitors) return;
+    if (this.engine.status !== 'running' || !this.monitors || this.settings.monitorsOn === false) return;
     setTimeout(async () => {
-      if (this.engine.status !== 'running' || this.monitors[ch].connected) return;
+      if (this.engine.status !== 'running' || this.monitors[ch].connected || this.settings.monitorsOn === false) return;
       try {
         await this.engine.send(`REMOVE ${ch}-${MONITOR_CONSUMER}`).catch(() => {});
         await this.engine.send(this.monitors[ch].addCommand(MONITOR_CONSUMER));

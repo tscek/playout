@@ -28,13 +28,14 @@
     <span id="r-conn" class="conn off" title="Povezava z računalnikom"></span>
     <span class="spacer"></span>
     <button id="r-mon-toggle" class="small">Monitor</button>
+    <button id="r-pcmon" class="small" title="Slika predogleda na računalniku in tablici. Izklop prihrani moč računalnika; izhod deluje naprej.">Slika: VKL</button>
     <button id="r-panic" class="panic" title="Drži za paniko">PANIKA<span class="hold"></span></button>
   </header>
 
   <main class="wrap">
     <section class="left">
       <div class="mon" id="r-mon">
-        <img id="r-pgm-img" alt="">
+        <img id="r-pgm-img" alt=""><div class="mon-offmsg" id="r-mon-offmsg">Slika izklopljena (varčevanje)</div>
         <div class="mon-label">PROGRAM</div>
       </div>
       <div class="now">

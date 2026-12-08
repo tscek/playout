@@ -114,3 +114,7 @@ button.small { padding: 6px 10px; font-size: 13px; }
 .gfx-src-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
 .gfx-src-row select { flex: 1; font-size: 15px; padding: 6px; }
 .gfx-src-row .gfx-pos { font-size: 18px; font-weight: 800; color: #f0a830; font-variant-numeric: tabular-nums; }
+#r-pcmon.off { background: rgba(230, 160, 40, .25); border-color: #e6a028; }
+#r-mon-toggle.on { border-color: var(--line); background: var(--panel-2); }
+.mon-offmsg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; background: #000; }
+.mon-offmsg.hidden { display: none; }

@@ -15,18 +15,22 @@ const LAN_PORT = 8090;
 const REMOTE_ACTIONS = new Set([
   'state.get', 'take.cut', 'take.auto', 'preview.load', 'preview.clear', 'program.clear', 'program.panic', 'program.direct',
   'playlist.cueGroup', 'seek', 'step', 'playPause', 'media.volume', 'media.mute', 'actions.run', 'ovl.go', 'ovl.off', 'ovl.next', 'ovl.step', 'ovl.source', 'ovl.tableTitle', 'playlist.fireEntry', 'tables.cue', 'tables.uncue', 'tables.active',
-  'titles.on', 'titles.off', 'titles.toggle', 'titles.allOff', 'titles.preview', 'remote.command', 'atem.run', 'device.run', 'ptz.move',
+  'titles.on', 'titles.off', 'titles.toggle', 'titles.allOff', 'titles.preview', 'remote.command', 'atem.run', 'device.run', 'ptz.move', 'monitors.set',
 ]);
+
+const VIRTUAL_NIC = /vEthernet|virtual|vmware|vbox|hyper-v|wsl|loopback|bluetooth|tailscale|zerotier|hamachi|npcap|tap-|tun|wireguard|vpn|docker/i;
 
 /** Naslovi IPv4 tega računalnika v lokalnem omrežju. */
 function lanAddresses() {
   const out = [];
   for (const [name, list] of Object.entries(os.networkInterfaces())) {
     for (const a of list || []) {
-      if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) out.push({ name, address: a.address });
+      if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) out.push({ name, address: a.address, virtual: VIRTUAL_NIC.test(name) });
     }
   }
-  return out;
+  // Najprej pravi WiFi/Ethernet, navidezni vmesniki (Hyper-V, WSL, VPN ...) na konec.
+  const rank = (a) => (a.virtual ? 2 : /wi-?fi|wlan|wireless|brezži/i.test(a.name) ? 0 : 1);
+  return out.sort((x, y) => rank(x) - rank(y));
 }
 
 const MIME = {
@@ -224,9 +228,10 @@ function createServer({ controller, uiDir, port, host = '127.0.0.1', extraAction
   };
   const lanInfoQr = async () => {
     const info = lanInfo();
+    const real = info.urls.some((u) => !u.virtual);
     for (const u of info.urls) {
       u.full = info.pin ? `${u.url}?pin=${info.pin}` : u.url;
-      u.qr = await lanQr(u.full);
+      u.qr = !real || !u.virtual ? await lanQr(u.full) : '';
     }
     return info;
   };
@@ -235,7 +240,7 @@ function createServer({ controller, uiDir, port, host = '127.0.0.1', extraAction
     running: !!lan && lan.listening,
     port: lanPort,
     pin: controller.settings.lanPin || '',
-    urls: lanAddresses().map((a) => ({ name: a.name, url: `http://${a.address}:${lanPort}/` })),
+    urls: lanAddresses().map((a) => ({ name: a.name, virtual: a.virtual, url: `http://${a.address}:${lanPort}/` })),
     error: lanError,
     clients: [...wss.clients].filter((c) => c.remote).length,
   });
@@ -338,6 +343,7 @@ function createServer({ controller, uiDir, port, host = '127.0.0.1', extraAction
     'titles.rescan': () => controller.rescanTemplates(),
     'titles.openTemplates': () => controller.userTemplatesFolder(),
     'lan.info': () => lanInfoQr(),
+    'monitors.set': (a) => controller.updateSettings({ monitorsOn: !!(a && a.on) }).then(() => controller.settings.monitorsOn),
     'remote.command': (a) => controller.runCommand(a.cmd),
     'atem.run': (a) => {
       if (!controller.actions) throw new Error('Naprave niso na voljo');
