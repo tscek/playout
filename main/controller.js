@@ -12,6 +12,7 @@ const { VIDEO_MODES } = require('./engine/caspar-config');
 const { describeDisplay } = require('./engine/displays');
 const { Playlist } = require('./playlist');
 const { probeSize } = require('./probe');
+const mediacheck = require('./mediacheck');
 const { installTitleMethods } = require('./controller-titles');
 const { installOverlayMethods, LAYER_GFX, MAX_GFX } = require('./controller-overlays');
 const { installTableMethods } = require('./controller-tables');
@@ -47,6 +48,7 @@ const DEFAULT_SETTINGS = {
   videoMode: '1080p5000',
   programOutput: 'auto', // 'auto' = prvi zaslon, ki ni glavni; 'test' = okno; sicer ime zaslona (npr. \\.\DISPLAY2)
   audioDevice: '', // '' = privzeta naprava sistema
+  previewAudioDevice: '', // '' = preview brez zvoka; sicer naprava za slušalke
   lanRemote: false, // tablica prek omrežja
   lanPin: '', // 6 številk
   keyOutput: '', // key & fill: zaslon za KEY (črno-belo prosojnost); '' = brez, 'test' = testno okno
@@ -106,6 +108,7 @@ class Controller extends EventEmitter {
     this._initTitles();
     this._initOverlays();
     this._openProject(this.projects.currentId);
+    this._sessionInit();
     this._ovl = { 1: { bank: 0, ids: [], keys: [] }, 2: { bank: 0, ids: [], keys: [] } }; // plasti na kanalu
     this._ovlGen = 0;
     this._baseMix = {}; // zadnje poslane barve osnovnega posnetka po kanalih
@@ -134,6 +137,12 @@ class Controller extends EventEmitter {
       this.lastError = this.audioWarning;
       this._changed();
     });
+    engine.on('previewAudioFailed', ({ device, devices }) => {
+      if (devices.length) this.engineAudioDevices = devices;
+      this.pvwAudioWarning = `Naprave za slušalke "${device.replace(/^OpenAL Soft on /i, '')}" ni bilo mogoče odpreti. Preview je brez zvoka, program deluje normalno.`;
+      this.lastError = this.pvwAudioWarning;
+      this._changed();
+    });
     engine.on('ready', () => this._onEngineReady());
 
     if (osc) osc.on('message', (m) => this._onOsc(m));
@@ -159,10 +168,13 @@ class Controller extends EventEmitter {
       audioDevices: [...new Set([...(this.engineAudioDevices || []), ...this.audioDevices])],
       displaysError: this.displaysError,
       audioWarning: this.audioWarning,
+      pvwAudioWarning: this.pvwAudioWarning || '',
       programOutputResolved: this.resolvedOutput(),
       keyOutputResolved: this.resolvedKeyOutput(),
       keyWarning: this.keyWarning(),
-      library: this.library.items.map((it) => ({ ...it, missing: !fileExists(it.path) })),
+      recovery: this.recoveryInfo(),
+      library: this.library.items.map((it) => ({ ...it, missing: !fileExists(it.path), check: this._mediaCheckOf(it) })),
+      converting: this.converting || null,
       program: this.program.item
         ? { id: this.program.item.id, name: this.program.item.name, type: this.program.item.type, loop: !!this.program.item.loop,
           volumeDb: this.program.item.volumeDb || 0, muted: !!this.program.item.muted, ...this._specState(this.program.item, this.program.src),
@@ -212,6 +224,205 @@ class Controller extends EventEmitter {
 
   _changed() {
     this.emit('state', this.getState());
+    this._sessionTouch();
+    this._scheduleMediaCheck();
+  }
+
+  // ---------- pregled posnetkov (ffmpeg) ----------
+
+  _mediaKey(it) {
+    try {
+      const st = fs.statSync(it.path);
+      return `${st.size}:${Math.round(st.mtimeMs)}`;
+    } catch {
+      return '';
+    }
+  }
+
+  _scheduleMediaCheck() {
+    if (this._mcTimer || this._mcRunning || this.mediaCheckOff) return;
+    if (!this.library.items.some((it) => it.type === 'video' && !it.info && !(this._mcTried && this._mcTried.has(it.id)))) return;
+    this._mcTimer = setTimeout(() => {
+      this._mcTimer = null;
+      this._runMediaCheck().catch(() => {});
+    }, 1500);
+    if (this._mcTimer.unref) this._mcTimer.unref();
+  }
+
+  async _runMediaCheck() {
+    if (this._mcRunning) return;
+    this._mcRunning = true;
+    try {
+      for (;;) {
+        if (!this._mcTried) this._mcTried = new Set();
+        const it = this.library.items.find((x) => x.type === 'video' && !x.info && !this._mcTried.has(x.id));
+        if (!it) break;
+        this._mcTried.add(it.id); // ne poskušamo znova v tej seji, če ne uspe
+        const key = this._mediaKey(it);
+        if (!key) continue;
+        const info = await mediacheck.inspect(it.path);
+        if (info === null) {
+          this.mediaCheckOff = true; // ffmpeg ni na voljo
+          break;
+        }
+        const cur = this.library.items.find((x) => x.id === it.id);
+        if (!cur) continue;
+        cur.info = { ...info, key };
+        writeJson(this.libraryFile, this.library);
+        this.emit('state', this.getState());
+      }
+    } finally {
+      this._mcRunning = false;
+    }
+  }
+
+  /** Ocena posnetka za vmesnik (glede na trenutni video format). */
+  _mediaCheckOf(it) {
+    if (!it.info || it.type !== 'video') return null;
+    return mediacheck.evaluate(it.info, fpsOf(this.settings.videoMode));
+  }
+
+  /** Pretvori posnetek v 1080p H.264 in ga v playlisti zamenja z novim. */
+  async convertMedia(id) {
+    if (this.converting) this._error('Pretvorba že teče. Počakaj, da se konča.');
+    const it = this._item(id);
+    if (!fs.existsSync(it.path)) this._error('Datoteka ne obstaja');
+    const dir = path.dirname(it.path);
+    const base = path.basename(it.path).replace(/\.[^.]+$/, '');
+    const dest = path.join(dir, freeName(dir, `${base} (1080p).mp4`));
+    const fps = fpsOf(this.settings.videoMode);
+    this.converting = { id, name: it.name, pct: 0 };
+    this._changed();
+    let job;
+    try {
+      job = mediacheck.convert(it.path, dest, {
+        fps,
+        duration: (it.info && it.info.duration) || 0,
+        onProgress: (pct) => {
+          if (!this.converting || this.converting.pct === pct) return;
+          this.converting.pct = pct;
+          this.emit('state', this.getState());
+        },
+      });
+      this._convertJob = job;
+      await job.promise;
+    } catch (e) {
+      this.converting = null;
+      this._convertJob = null;
+      this._error(`Pretvorba ni uspela: ${e.message}`);
+    }
+    this.converting = null;
+    this._convertJob = null;
+    // nov posnetek v knjižnico
+    if (this.project.mediaDir && isInside(this.project.mediaDir, dest)) this._rescan();
+    else this.addFiles([dest]);
+    const neu = this.library.items.find((x) => path.resolve(x.path) === path.resolve(dest));
+    if (!neu) {
+      this._changed();
+      return null;
+    }
+    // v playlisti in seznamu Čez program zamenjaj stari posnetek z novim
+    let n = 0;
+    for (const g of this.playlist.groups) {
+      for (const e of g.items) {
+        if (e.mediaId === id) { e.mediaId = neu.id; n++; }
+        for (const l of e.layers || []) if (l.mediaId === id) { l.mediaId = neu.id; n++; }
+      }
+    }
+    for (const o of this.playlist.overlays || []) if (o.mediaId === id) { o.mediaId = neu.id; n++; }
+    writeJson(this.libraryFile, this.library);
+    this._savePlaylist();
+    this.engine._log(`Pretvorjeno: ${it.name} -> ${neu.name} (zamenjano v playlisti: ${n}x)`);
+    return { id: neu.id, name: neu.name, replaced: n };
+  }
+
+  cancelConvert() {
+    if (this._convertJob) this._convertJob.cancel();
+  }
+
+  // ---------- obnova po sesutju ----------
+  // V session.json (nekaj KB) se sproti zapisuje, kaj je na programu in v preview. Ob normalnem izhodu
+  // dobi oznako clean. Če je ob zagonu ni, je aplikacija padla: vmesnik ponudi obnovo.
+
+  _sessionInit() {
+    this.sessionFile = path.join(this.dataDir, 'session.json');
+    const prev = readJson(this.sessionFile, null);
+    this.recovery = null;
+    if (prev && !prev.clean && prev.projectId === this.projectId && ((prev.program && prev.program.item) || (prev.preview && prev.preview.item))) {
+      this.recovery = prev;
+    }
+    this._sessionWrite(false);
+  }
+
+  _sessionData(clean) {
+    const p = this.program;
+    const v = this.preview;
+    return {
+      clean,
+      savedAt: Date.now(),
+      projectId: this.projectId,
+      program: p.item ? { item: p.item, src: p.src, startedAt: p.startedAt, paused: !!p.paused, pausedAt: p.pausedAt || 0 } : null,
+      preview: v.item ? { item: v.item, src: v.src, seek: v.seek || 0 } : null,
+    };
+  }
+
+  _sessionWrite(clean) {
+    if (!this.sessionFile) return;
+    try {
+      const tmp = `${this.sessionFile}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this._sessionData(clean)));
+      fs.renameSync(tmp, this.sessionFile);
+    } catch { /* ni kritično */ }
+  }
+
+  _sessionTouch() {
+    if (!this.sessionFile || this._sessionTimer) return;
+    this._sessionTimer = setTimeout(() => {
+      this._sessionTimer = null;
+      this._sessionWrite(false);
+    }, 1000);
+    if (this._sessionTimer.unref) this._sessionTimer.unref();
+  }
+
+  /** Ob normalnem izhodu iz aplikacije. */
+  markCleanExit() {
+    clearTimeout(this._sessionTimer);
+    this._sessionTimer = null;
+    this._sessionWrite(true);
+  }
+
+  recoveryInfo() {
+    const r = this.recovery;
+    if (!r) return null;
+    const pr = r.program;
+    let at = 0;
+    if (pr && pr.item && pr.item.type !== 'image') at = Math.max(0, ((pr.paused ? pr.pausedAt : r.savedAt) - pr.startedAt) / 1000);
+    return {
+      savedAt: r.savedAt,
+      program: pr && pr.item ? { name: pr.item.name, at: Math.round(at) } : null,
+      preview: r.preview && r.preview.item ? { name: r.preview.item.name } : null,
+    };
+  }
+
+  async recoverSession(apply) {
+    const r = this.recovery;
+    this.recovery = null;
+    if (!apply || !r) return this._changed();
+    if (this.engine.status !== 'running') this._error('Motor še ne teče, poskusi čez nekaj sekund');
+    const exists = (it) => it && it.path && fs.existsSync(it.path);
+    if (r.preview && exists(r.preview.item)) {
+      this.preview = { item: r.preview.item, src: r.preview.src, seek: r.preview.seek || 0 };
+      try { await this._cue(); } catch (e) { this.engine._log(`Obnova preview: ${e.message}`); }
+    }
+    const pr = r.program;
+    if (pr && exists(pr.item)) {
+      // Nadaljuj tam, kjer je bil ob zadnjem zapisu.
+      const elapsed = (pr.paused ? pr.pausedAt : r.savedAt) - pr.startedAt;
+      this.program = { item: pr.item, src: pr.src, startedAt: Date.now() - Math.max(0, elapsed), wallStart: Date.now(), paused: !!pr.paused };
+      if (pr.paused) this.program.pausedAt = Date.now();
+      await this._restoreProgram();
+    }
+    this._changed();
   }
 
   _error(msg) {
@@ -272,6 +483,7 @@ class Controller extends EventEmitter {
       videoMode: s.videoMode,
       screens,
       audioDevice: s.audioDevice || null,
+      previewAudioDevice: s.previewAudioDevice || null,
       audioDelayFrames: Math.max(0, Number(s.audioDelayFrames) || 0),
       templateDir: this.templateDir,
       oscPort: this.osc ? this.osc.port : undefined,
@@ -323,7 +535,7 @@ class Controller extends EventEmitter {
   // ---------- nastavitve ----------
 
   async updateSettings(patch) {
-    const allowed = ['videoMode', 'programOutput', 'audioDevice', 'audioDelayFrames', 'keyOutput'];
+    const allowed = ['videoMode', 'programOutput', 'audioDevice', 'previewAudioDevice', 'audioDelayFrames', 'keyOutput'];
     const operational = ['transitionType', 'transitionFrames', 'transitionDirection', 'previewMode', 'directTake', 'autoNext', 'panicSource', 'masterVolumeDb', 'masterMuted', 'fadeSeconds', 'hotkeys', 'globalHotkeys', 'lanRemote', 'lanPin'];
     const next = { ...this.settings };
     for (const k of [...allowed, ...operational]) if (k in patch) next[k] = patch[k];
@@ -336,6 +548,8 @@ class Controller extends EventEmitter {
     if (!VIDEO_MODES[next.videoMode]) this._error('Neznan video način');
     next.audioDelayFrames = Math.max(0, Math.min(25, Math.round(Number(next.audioDelayFrames) || 0)));
     if (next.audioDevice !== this.settings.audioDevice) this.audioWarning = '';
+    if (typeof next.previewAudioDevice !== 'string') next.previewAudioDevice = '';
+    if (next.previewAudioDevice !== this.settings.previewAudioDevice) this.pvwAudioWarning = '';
     if (typeof next.panicSource !== 'string') next.panicSource = '';
     if (typeof next.keyOutput !== 'string') next.keyOutput = '';
     next.masterVolumeDb = clampDb(next.masterVolumeDb, 0);

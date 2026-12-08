@@ -215,6 +215,21 @@ function createServer({ controller, uiDir, port, host = '127.0.0.1', extraAction
       controller.engine._log('Tablica: upravljanje prek omrežja izklopljeno');
     }
   };
+  const lanQr = async (url) => {
+    try {
+      return await require('qrcode').toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    } catch {
+      return '';
+    }
+  };
+  const lanInfoQr = async () => {
+    const info = lanInfo();
+    for (const u of info.urls) {
+      u.full = info.pin ? `${u.url}?pin=${info.pin}` : u.url;
+      u.qr = await lanQr(u.full);
+    }
+    return info;
+  };
   const lanInfo = () => ({
     enabled: !!controller.settings.lanRemote,
     running: !!lan && lan.listening,
@@ -244,6 +259,9 @@ function createServer({ controller, uiDir, port, host = '127.0.0.1', extraAction
     'program.play': (a) => controller.play(a.id),
     'program.direct': (a) => controller.playDirect(a.id, a.kind, a.entryId),
     'program.clear': (a) => controller.clearProgram(!!(a && a.fade)),
+    'session.recover': (a) => controller.recoverSession(!!(a && a.apply)),
+    'media.convert': (a) => controller.convertMedia(a.id),
+    'media.convertCancel': () => controller.cancelConvert(),
     'media.volume': (a) => controller.setLook(a.which, { volumeDb: a.db }),
     'seek': (a) => controller.seek(a.which, a.seconds),
     'step': (a) => controller.step(a.which, a.delta),
@@ -319,7 +337,7 @@ function createServer({ controller, uiDir, port, host = '127.0.0.1', extraAction
     'brand.set': (a) => controller.setBrand(a.patch),
     'titles.rescan': () => controller.rescanTemplates(),
     'titles.openTemplates': () => controller.userTemplatesFolder(),
-    'lan.info': () => lanInfo(),
+    'lan.info': () => lanInfoQr(),
     'remote.command': (a) => controller.runCommand(a.cmd),
     'atem.run': (a) => {
       if (!controller.actions) throw new Error('Naprave niso na voljo');

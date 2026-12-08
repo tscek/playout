@@ -114,6 +114,7 @@ class Engine extends EventEmitter {
     this.options = options;
     this.wantRunning = true;
     this.safeMode = false;
+    this.noPreviewAudio = false;
     await this._launch();
   }
 
@@ -121,6 +122,7 @@ class Engine extends EventEmitter {
   async restart(options) {
     if (options) this.options = options;
     this.safeMode = false;
+    this.noPreviewAudio = false;
     this.quickCrashes = 0;
     await this._kill();
     if (this.wantRunning) await this._launch();
@@ -152,6 +154,7 @@ class Engine extends EventEmitter {
       videoMode: o.videoMode,
       screens: o.screens,
       audioDevice: this.safeMode ? null : o.audioDevice,
+      previewAudioDevice: this.safeMode || this.noPreviewAudio ? null : o.previewAudioDevice || null,
       audioDelayFrames: o.audioDelayFrames || 0,
       paths,
       amcpPort: this.amcpPort,
@@ -230,6 +233,16 @@ class Engine extends EventEmitter {
           audioFailHandled = true;
           const devices = parseOpenAlDevices(recent);
           const bad = (/Invalid OpenAL device:\s*(.*)$/i.exec(line) || [])[1] || '';
+          const o = this.options || {};
+          const pvwBad = o.previewAudioDevice && !this.noPreviewAudio && bad.trim().toLowerCase().endsWith(String(o.previewAudioDevice).toLowerCase());
+          if (pvwBad) {
+            // Pokvarjene so le slušalke (preview): program ostane na svoji napravi, preview brez zvoka.
+            this.noPreviewAudio = true;
+            this.emit('previewAudioFailed', { device: bad.trim(), devices });
+            this._log('Naprave za slušalke (preview) ni bilo mogoče odpreti, preview bo brez zvoka.');
+            if (this.wantRunning) setTimeout(() => this._relaunch(), 200);
+            continue;
+          }
           this.emit('audioDeviceFailed', { device: bad.trim(), devices });
           if (!this.safeMode && this.wantRunning) {
             this.safeMode = true;

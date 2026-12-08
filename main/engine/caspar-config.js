@@ -128,9 +128,13 @@ function buildConfig(o) {
             </consumers>
         </channel>
         <channel>
-            <!-- PREVIEW: brez izhodov, samo monitor v aplikaciji -->
+            <!-- PREVIEW: brez slike, samo monitor v aplikaciji; zvok po želji v slušalke -->
             <video-mode>${xmlEscape(o.videoMode)}</video-mode>
-            <consumers />
+            ${o.previewAudioDevice ? `<consumers>
+                    <system-audio>
+                        <device-name>${xmlEscape(openAlName(o.previewAudioDevice))}</device-name>
+                    </system-audio>
+            </consumers>` : '<consumers />'}
         </channel>
     </channels>
     <controllers>

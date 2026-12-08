@@ -1,3 +1,18 @@
+# Test v0.21.0: QR koda, nastavitve v zavihkih, obnova po sesutju, pregled pred oddajo, slušalke, pregled posnetkov
+
+1. **QR koda**: Nastavitve → *Tablica* → vklopi. S kamero telefona skeniraj kodo: odpre upravljanje in sam vpiše PIN.
+2. **Nastavitve v zavihkih**: Izhodi, Zvok, Preklop, Bližnjice, Tablica, Sistem (posodobitve, dnevniki, ponastavitev postavitve).
+3. **Obnova po sesutju**: če se Playout nepričakovano zapre, ob naslednjem zagonu zgoraj vpraša *Obnovim?*:
+   program se nadaljuje tam, kjer je bil, v preview je isti posnetek. Shrani se samo stanje (nekaj KB), ne mediji.
+4. **✓ Pregled** (zgoraj): pred oddajo pokaže izhod, video format, zvok, hitrost motorja, manjkajoče in težke posnetke,
+   paniko, napajanje (baterija), nepovezane naprave.
+5. **Slušalke**: Nastavitve → *Zvok* → *Slušalke: zvok preview*. Ko predvajaš posnetek v preview (▶), ga slišiš na tej napravi,
+   program ostane na glavnem izhodu. Če naprava ne deluje, je preview tih, program pa normalno deluje.
+6. **Pregled posnetkov**: pri vsakem videu v Medijih aplikacija preveri ločljivost, kodek, 10-bit in hitrost sličic.
+   Težek posnetek dobi rdeč **⚠** (tudi v playlisti). Klik na ⚠ ponudi **pretvorbo v 1080p H.264**: original ostane,
+   nova datoteka "… (1080p).mp4" ga zamenja v playlisti. Pretvorbe ne zaganjaj med oddajo.
+7. **?** (zgoraj ali tipka ?): seznam vseh bližnjic.
+
 # Test v0.20.0: zaslon prenosnika nikoli ni izhod, posodobitve iz aplikacije
 
 1. **Zaslon prenosnika** (vgrajen zaslon) nikoli ni izhod PROGRAM ali KEY, tudi če je v Windows nastavljen kot drugi zaslon.

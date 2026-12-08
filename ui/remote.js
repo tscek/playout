@@ -17,6 +17,7 @@ const lsSet = (k, v) => {
 };
 
 let pin = new URLSearchParams(location.search).get('pin') || lsGet('playoutPin', '');
+if (new URLSearchParams(location.search).get('pin')) lsSet('playoutPin', pin); // iz QR kode
 let state = null;
 let times = { 1: null, 2: null };
 let ws = null;

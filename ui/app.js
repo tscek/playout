@@ -180,6 +180,13 @@ function libItemRow(it, depth, ctx) {
   li.append(el('span', `type ${it.type}`, TYPE_LABEL[it.type] || it.type), el('span', 'name', it.name));
   if (previewMode() && it.id === pvwId) li.append(el('span', 'badge pvw', 'PVW'));
   if (it.id === pgmId) li.append(el('span', 'badge pgm', 'PGM'));
+  const conv = state.converting && state.converting.id === it.id;
+  if (conv) {
+    const c = el('button', 'item-btn mc-conv', `⟳ ${state.converting.pct} %`);
+    c.title = 'Pretvarjam v 1080p H.264. Klik = prekliči.';
+    c.onclick = (ev) => { ev.stopPropagation(); if (confirm('Prekličem pretvorbo?')) run('media.convertCancel'); };
+    li.append(c);
+  } else if (it.check && it.check.level !== 'ok') li.append(mediaWarnBadge(it));
 
   const plus = el('button', 'item-btn', '+');
   const tg = targetGroup();
@@ -209,6 +216,21 @@ function libItemRow(it, depth, ctx) {
   li.onclick = () => onItemClick(it.id);
   libOrder.push(it.id);
   return li;
+}
+
+/** Opozorilo ⚠ za težek posnetek; klik ponudi pretvorbo v 1080p H.264. */
+function mediaWarnBadge(it) {
+  const b = el('button', `item-btn mc-warn ${it.check.level}`, '⚠');
+  const what = it.check.issues.join('; ');
+  b.title = `${it.check.level === 'bad' ? 'Težek posnetek' : 'Opozorilo'}: ${what}.` + (it.check.convertible ? ' Klik: pretvori v 1080p H.264.' : '');
+  b.onclick = (ev) => {
+    ev.stopPropagation();
+    if (!it.check.convertible) return showError(`${it.name}: ${what}.`);
+    if (state.converting) return showError('Pretvorba že teče. Počakaj, da se konča.');
+    const msg = `${it.name}\n\n${it.check.issues.map((x) => '• ' + x).join('\n')}\n\nPretvorim v lahek 1080p H.264 (${channelFps()} sl/s)? Original ostane, nova datoteka "… (1080p).mp4" ga zamenja v playlisti. Pretvorba traja nekaj časa (med oddajo je ne zaganjaj).`;
+    if (confirm(msg)) run('media.convert', { id: it.id }).then((r) => { if (r) showInfo(`Pretvorjeno: ${r.name}${r.replaced ? ` (zamenjano v playlisti ${r.replaced}×)` : ''}`); });
+  };
+  return b;
 }
 
 function folderRow(rel, name, depth, count, folded) {
@@ -688,6 +710,12 @@ function renderPlaylist() {
         if (state.preview.autoFollow) li.append(el('span', 'badge next', 'SLEDI'));
       }
       if (e.id === pgmEntry) li.append(el('span', 'badge pgm', 'PGM'));
+      const lm = state.library.find((x) => x.id === e.mediaId);
+      if (lm && lm.check && lm.check.level === 'bad') {
+        const w = el('span', 'badge info mc-badge', '⚠');
+        w.title = `Težek posnetek: ${lm.check.issues.join('; ')}. V Medijih klikni ⚠ za pretvorbo.`;
+        li.append(w);
+      }
       if (e.inSec || e.outSec) li.append(el('span', 'badge info', `${e.inSec ? fmtTime(e.inSec) : '0:00'}–${e.outSec ? fmtTime(e.outSec) : 'konec'}`));
       if (e.type === 'image' && e.seconds) li.append(el('span', 'badge info', `${e.seconds} s`));
       if (e.layers && e.layers.length) li.append(el('span', 'badge info', `▤ ${e.layers.length}`));
@@ -1355,6 +1383,7 @@ function render() {
     move: (deviceId, cam, pan, tilt, zoom) => api.call('ptz.move', { deviceId, cam, pan, tilt, zoom }).catch(() => {}),
   });
   renderEntryDialog();
+  renderRecovery();
   scheduleFit();
   if (state.lastError && state.lastError !== render.lastError) showError(state.lastError);
   render.lastError = state.lastError;
@@ -1983,6 +2012,137 @@ $('#trq-dir').onchange = (e) => settingsPatch({ transitionDirection: e.target.va
 for (const id of ['#trq-frames']) $(id).addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') ev.target.blur(); });
 applyView();
 
+// ---------- pregled pred oddajo ----------
+async function openCheck() {
+  const list = $('#check-list');
+  list.innerHTML = '';
+  const add = (level, title, note) => {
+    const li = el('li', level);
+    li.append(el('span', 'ic', level === 'ok' ? '✓' : level === 'warn' ? '!' : '✕'));
+    const t = el('div');
+    t.append(el('b', '', title));
+    li.append(t);
+    if (note) li.append(el('small', '', note));
+    list.append(li);
+  };
+  const S = state;
+  const s = S.settings;
+  // motor
+  const eng = S.engine || {};
+  if (eng.status !== 'running') add('bad', 'Motor ne teče', 'Počakaj nekaj sekund ali poglej Dnevnik.');
+  else {
+    const r = lastLoad && lastLoad.engine;
+    if (r && r.fps !== null) {
+      const ratio = r.fps / r.expected;
+      add(ratio >= 0.97 ? 'ok' : ratio >= 0.9 ? 'warn' : 'bad', `Motor: ${Math.round(r.fps)} / ${Math.round(r.expected)} sličic na sekundo`,
+        ratio >= 0.97 ? '' : 'Motor ne zmore polne hitrosti: zapri druge programe, prenosnik na polnilec, težke posnetke pretvori (Mediji → ⚠).');
+    } else add('ok', 'Motor teče');
+  }
+  // izhod
+  const out = S.programOutputResolved;
+  const disp = S.displays.find((d) => d.device === out);
+  if (out === 'none') add('bad', 'Izhod PROGRAM: brez slike', 'Nastavitve → Izhodi.');
+  else if (out === 'test') add('bad', 'Izhod PROGRAM gre v testno okno', s.programOutput === 'test' ? 'V Nastavitve → Izhodi izberi zunanji zaslon ali ATEM.' : 'Izbran zaslon ni priklopljen. Priklopi kabel in v Nastavitve → Izhodi klikni Osveži seznam zaslonov.');
+  else add('ok', `Izhod PROGRAM: ${disp ? disp.label : out}`);
+  if (S.keyWarning) add('warn', 'Izhod KEY', S.keyWarning);
+  else if (S.keyOutputResolved) add('ok', 'Izhod KEY je vklopljen');
+  add('ok', `Video format: ${S.videoModes[s.videoMode] || s.videoMode}`, 'Mora biti enak kot na ATEM-u.');
+  // zvok
+  if (S.audioWarning) add('bad', 'Zvok', S.audioWarning);
+  else add('ok', `Zvok: ${s.audioDevice || 'privzeta naprava sistema'}`);
+  if (s.masterMuted || (s.masterVolumeDb || 0) <= -40) add('bad', 'Glavna jakost je utišana');
+  if (s.previewAudioDevice) add(S.pvwAudioWarning ? 'warn' : 'ok', `Slušalke (preview): ${s.previewAudioDevice}`, S.pvwAudioWarning || '');
+  // mediji
+  const lib = new Map(S.library.map((it) => [it.id, it]));
+  const missing = [];
+  let entries = 0;
+  for (const g of S.playlist) for (const e of g.items) {
+    if (e.kind === 'action' || e.kind === 'title') continue;
+    entries++;
+    const it = lib.get(e.mediaId);
+    if (e.missing || !it || it.missing) missing.push(e.name);
+  }
+  if (!entries) add('warn', 'Playlista je prazna');
+  else if (missing.length) add('bad', `Manjka ${missing.length} ${missing.length === 1 ? 'datoteka' : 'datotek'} v playlisti`, missing.slice(0, 8).join(', ') + (missing.length > 8 ? ' …' : ''));
+  else add('ok', `Vsi posnetki v playlisti so na disku (${entries})`);
+  const heavy = [];
+  for (const g of S.playlist) for (const e of g.items) {
+    const it = lib.get(e.mediaId);
+    if (it && it.check && it.check.level === 'bad') heavy.push(it.name);
+  }
+  if (heavy.length) add('warn', `Težki posnetki v playlisti: ${heavy.length}`, `${heavy.slice(0, 6).join(', ')}. V Medijih klikni ⚠ za pretvorbo v 1080p.`);
+  // panika, napajanje, naprave
+  add(s.panicSource ? 'ok' : 'warn', `PANIKA prikaže: ${s.panicSource ? (lib.get(s.panicSource) || {}).name || 'izbrano sliko' : 'črno'}`, s.panicSource ? '' : 'Če želiš logo namesto črnine: Nastavitve → Preklop.');
+  if (S.panic) add('bad', 'PANIKA je vklopljena');
+  const pw = isDesktop ? await run('sys.power') : null;
+  if (pw && pw.onBattery) add('bad', 'Računalnik je na bateriji', 'Priklopi polnilec: na bateriji Windows upočasni računalnik.');
+  else if (pw) add('ok', 'Računalnik je na polnilcu');
+  const devs = (S.actions && S.actions.devices) || [];
+  for (const d of devs) if (d.host && !d.connected) add('warn', `Naprava ni povezana: ${d.name}`, 'Če je za to oddajo ne rabiš, ni težave.');
+  $('#dlg-check').open || $('#dlg-check').showModal();
+}
+$('#btn-check').onclick = () => openCheck();
+$('#btn-check-again').onclick = () => openCheck();
+
+// ---------- obnova po sesutju ----------
+function renderRecovery() {
+  const r = state.recovery;
+  const bar = $('#recover-bar');
+  bar.classList.toggle('hidden', !r);
+  if (!r) return;
+  const parts = [];
+  if (r.program) parts.push(`na programu <b>${escHtml(r.program.name)}</b>${r.program.at ? ` (pri ${fmtTime(r.program.at)})` : ''}`);
+  if (r.preview) parts.push(`v preview <b>${escHtml(r.preview.name)}</b>`);
+  $('#recover-text').innerHTML = `Playout se je nepričakovano zaprl. Takrat je bil ${parts.join(', ')}. Obnovim?`;
+  $('#btn-recover').disabled = !(state.engine && state.engine.status === 'running');
+}
+function escHtml(t) {
+  return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+$('#btn-recover').onclick = () => run('session.recover', { apply: true });
+$('#btn-recover-no').onclick = () => run('session.recover', { apply: false });
+
+// ---------- kartica bližnjic ----------
+function openHelp() {
+  const box = $('#help-list');
+  box.innerHTML = '';
+  const hk = (state && state.settings.hotkeys) || {};
+  const row = (label, key) => {
+    const r = el('div', 'help-row');
+    r.append(el('span', '', label), el('kbd', '', key));
+    box.append(r);
+  };
+  box.append(el('div', 'help-sec', 'Preklop in predvajanje'));
+  for (const [k, label] of Object.entries(HOTKEY_LABEL)) if (hk[k]) row(label, accLabel(hk[k]));
+  const extra = [];
+  for (const [k, v] of Object.entries(hk)) {
+    if (!v || HOTKEY_LABEL[k]) continue;
+    const name = k.startsWith('action:') ? `Akcija: ${((state.actions && state.actions.actions) || []).find((a) => a.id === k.slice(7))?.name || '?'}`
+      : k.startsWith('group:') ? `Skupina: ${(state.playlist.find((g) => g.id === k.slice(6)) || {}).name || '?'}`
+      : k.startsWith('title:') ? `Napis: ${((state.titles && state.titles.items) || []).find((t) => t.id === k.slice(6))?.label || '?'}`
+      : k.startsWith('preset:') ? `Preset: ${((state.actions && state.actions.presets) || []).find((p) => p.id === k)?.label || k.slice(7)}` : k;
+    extra.push([name, accLabel(v)]);
+  }
+  if (extra.length) {
+    box.append(el('div', 'help-sec', 'Akcije, skupine, napisi'));
+    for (const [n, k] of extra) row(n, k);
+  }
+  box.append(el('div', 'help-sec', 'Vedno'));
+  row('Številka osebe + Enter (napis)', '0–9, Enter');
+  row('Zapri okno ali meni', 'Esc');
+  row('Ta seznam', '?');
+  $('#dlg-help').showModal();
+}
+$('#btn-help').onclick = () => openHelp();
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== '?' || hotkeyCapture || document.querySelector('dialog[open]')) return;
+  const tag = (ev.target && ev.target.tagName) || '';
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+  if (state && Object.values(state.settings.hotkeys || {}).includes(accOf(ev))) return; // tipka ima svoj ukaz
+  ev.preventDefault();
+  openHelp();
+});
+
 let hotkeyCapture = null; // ukaz, ki mu ravno nastavljamo tipko
 
 document.addEventListener('keydown', (ev) => {
@@ -2061,10 +2221,18 @@ async function renderLan() {
   const box = $('#lan-urls');
   box.innerHTML = '';
   if (!info.urls.length) box.textContent = 'računalnik ni v omrežju';
+  const qrs = $('#lan-qr');
+  qrs.innerHTML = '';
   for (const u of info.urls) {
     const c = el('code', 'lan-url', u.url);
     c.title = u.name;
     box.append(c, ' ');
+    if (u.qr) {
+      const q = el('div', 'lan-qr-item');
+      q.innerHTML = u.qr; // SVG iz našega strežnika
+      q.append(el('small', '', `${u.name}: ${u.url}`));
+      qrs.append(q);
+    }
   }
   $('#lan-pin').textContent = info.pin;
   $('#lan-status').textContent = info.error ? `Napaka: ${info.error}` : info.running ? `Vklopljeno. Povezanih tablic: ${info.clients}.` : 'Zaganjam …';
@@ -2159,6 +2327,11 @@ function fillSettings() {
   const audios = [['', 'Privzeta naprava sistema']];
   for (const a of state.audioDevices) audios.push([a, a]);
   fillSelect($('#set-audio'), audios, s.audioDevice);
+  const pvwAud = [['', 'Brez (preview je tih)']];
+  for (const a of state.audioDevices) pvwAud.push([a, a]);
+  fillSelect($('#set-pvw-audio'), pvwAud, s.previewAudioDevice || '');
+  $('#pvw-audio-warning').textContent = state.pvwAudioWarning || '';
+  $('#pvw-audio-warning').classList.toggle('hidden', !state.pvwAudioWarning);
   const panic = [['', 'Črno']];
   for (const it of state.library) if (it.type !== 'audio') panic.push([it.id, it.name]);
   fillSelect($('#set-panic'), panic, s.panicSource || '');
@@ -2185,6 +2358,17 @@ $('#btn-refresh-displays').onclick = async () => {
 };
 
 $('#btn-test-media').onclick = () => run('library.addTestMedia');
+// Zavihki v Nastavitvah
+let setTab = lsGet('playout.setTab', 'out');
+function showSetTab(t) {
+  if (!document.querySelector(`.set-tab[data-tab="${t}"]`)) t = 'out';
+  setTab = t;
+  lsSet('playout.setTab', t);
+  for (const b of document.querySelectorAll('#set-tabs button')) b.classList.toggle('on', b.dataset.tab === t);
+  for (const x of document.querySelectorAll('.set-tab')) x.classList.toggle('on', x.dataset.tab === t);
+}
+for (const b of document.querySelectorAll('#set-tabs button')) b.onclick = () => showSetTab(b.dataset.tab);
+showSetTab(setTab);
 
 // ---------- posodobitve ----------
 let updPoll = null;
@@ -2239,6 +2423,7 @@ $('#dlg-settings').addEventListener('close', () => {
     programOutput: $('#set-output').value,
     keyOutput: $('#set-key').value,
     audioDevice: $('#set-audio').value,
+    previewAudioDevice: $('#set-pvw-audio').value,
     audioDelayFrames: parseInt($('#set-avdelay').value, 10) || 0,
     panicSource: $('#set-panic').value,
     fadeSeconds: parseFloat($('#set-fade').value) || 0,
@@ -2296,7 +2481,9 @@ setInterval(() => {
 
 // ---------- obremenjenost ----------
 
+let lastLoad = null;
 api.on('load', (l) => {
+  lastLoad = l;
   const parts = [];
   const cls = (v, warn, bad) => (v >= bad ? 'bad' : v >= warn ? 'warn' : '');
   const item = (label, text, c, title) => `<span class="ld ${c}" title="${title}">${label} <b>${text}</b></span>`;

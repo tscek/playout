@@ -3,7 +3,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, dialog, ipcMain, session, shell, screen, globalShortcut, net } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, session, shell, screen, globalShortcut, net, powerMonitor } = require('electron');
 const { Engine } = require('./engine/engine');
 const { listDisplays } = require('./engine/displays');
 const { Controller } = require('./controller');
@@ -175,6 +175,7 @@ app.whenReady().then(async () => {
     },
     'app.openLogs': () => shell.openPath(path.join(engineDir, 'logs')),
     'app.updateCheck': () => updater.check(),
+    'sys.power': () => ({ onBattery: !!powerMonitor.isOnBatteryPower() }),
     'app.updateState': () => updater.state,
     'app.updateInstall': async () => {
       if (!app.isPackaged) throw new Error('Posodobitev deluje samo v nameščeni aplikaciji');
@@ -249,6 +250,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   quitting = true;
+  if (controller) controller.markCleanExit();
 });
 
 let engineStopped = false;
