@@ -3,17 +3,26 @@
 // težkih posnetkov v lahek 1080p H.264, ki ga motor predvaja brez težav tudi na prenosniku.
 
 const fs = require('fs');
+const path = require('path');
 const { spawn } = require('child_process');
 
 function ffmpegPath() {
   try {
     const p = require('ffmpeg-static');
-    if (!p) return null;
-    // V nameščeni aplikaciji je program razpakiran poleg app.asar.
-    return p.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
-  } catch {
-    return null;
-  }
+    if (p) {
+      // V nameščeni aplikaciji je program razpakiran poleg app.asar.
+      const exe = p.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+      if (fs.existsSync(exe)) return exe;
+    }
+  } catch { /* */ }
+  // Rezerva: ffmpeg.exe, ki je priložen motorju CasparCG.
+  try {
+    if (process.resourcesPath) {
+      const alt = path.join(process.resourcesPath, 'casparcg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+      if (fs.existsSync(alt)) return alt;
+    }
+  } catch { /* */ }
+  return null;
 }
 
 /** Prebere podatke o posnetku iz izpisa "ffmpeg -i". */
